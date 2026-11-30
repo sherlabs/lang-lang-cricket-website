@@ -1,6 +1,8 @@
 'use server'
 
 import { cookies } from 'next/headers'
+import { tagsForWrite } from '@/lib/cache/tags'
+import { expireAfterResponse } from '@/lib/cache/expire'
 import { getEventById, getRsvpByToken } from '@/lib/events-queries'
 import { getPayloadClient } from '@/lib/payload/client'
 import { RSVP_COOKIE, parseRsvpCookie, removeRsvpToken, rsvpCookieOptions, serializeRsvpCookie } from '@/lib/rsvp-cookie'
@@ -57,12 +59,13 @@ export async function cancelRsvpByToken(token: string): Promise<{ error: string 
   if (!rsvp) return INVALID_LINK
 
   const payload = await getPayloadClient()
-  // No revalidation here (disableRevalidate skips the collection hook too). Any revalidate call
-  // inside a server action re-renders the CURRENTLY MOUNTED route (this RSVP page), not just the
+  // No revalidation during the action (the context flags skip both collection hooks). Any revalidate
+  // call before the response re-renders the CURRENTLY MOUNTED route (this RSVP page), not just the
   // literal path — with the row gone that render hits notFound(), which would replace the
-  // "cancelled" card with a 404 before it can paint. Safe to skip: the reading pages are
-  // force-dynamic and the Local API (pg) has no fetch cache, so every render reads fresh rows.
-  await payload.delete({ collection: 'event-rsvps', id: rsvp.id, overrideAccess: true, depth: 0, context: { disableRevalidate: true } })
+  // "cancelled" card with a 404 before it can paint. The public counts are cached, so their tag is
+  // expired after the response instead.
+  await payload.delete({ collection: 'event-rsvps', id: rsvp.id, overrideAccess: true, depth: 0, context: { disableRevalidate: true, deferPublicCache: true } })
+  await expireAfterResponse(tagsForWrite('event-rsvps'))
 
   // Forget it on this device too, so the event page goes back to "not responded".
   const jar = await cookies()

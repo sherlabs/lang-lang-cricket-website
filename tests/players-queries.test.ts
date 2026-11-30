@@ -35,8 +35,10 @@ describe('players queries', () => {
     const profile = await getPlayerProfile('pat')
     expect(profile?.player.slug).toBe('pat')
     const calls = fake.callsTo('find', 'players')
+    // A hidden player is refused by the visible-slug list, so the profile query never runs for them.
     expect(calls.map((c) => c.args)).toMatchObject([
-      { where: { and: [{ slug: { equals: 'secret' } }, { hidden: { equals: false } }] }, joins: false },
+      { where: { hidden: { equals: false } }, joins: false },
+      { where: { hidden: { equals: false } }, joins: false },
       { where: { and: [{ slug: { equals: 'pat' } }, { hidden: { equals: false } }] }, joins: false },
     ])
   })

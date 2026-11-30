@@ -41,7 +41,8 @@ describe('news queries', () => {
   it('listPublishedNews hides drafts and scheduled posts, newest first, and derives the excerpt from the body', async () => {
     const { listPublishedNews } = await import('../lib/news-queries')
     const { items } = await listPublishedNews()
-    expect(fake.callsTo('find', 'news')[0].args.where).toEqual(VISIBLE)
+    // The status filter is in the query; the date is applied on every call, after the cache.
+    expect(fake.callsTo('find', 'news')[0].args.where).toEqual({ status: { equals: 'published' } })
     expect(items.map((p) => p.slug)).toEqual(['post-5', 'post-2', 'post-1'])
     expect(items[1]).toMatchObject({ excerpt: 'Saved summary', coverUrl: '/c.jpg' })
     expect(items[0].excerpt).toBe('Body of post 5')
@@ -51,17 +52,19 @@ describe('news queries', () => {
     const { listLatestNews } = await import('../lib/news-queries')
     expect((await listLatestNews(3)).map((p) => p.slug)).toEqual(['post-5', 'post-2', 'post-1'])
     expect((await listLatestNews(1)).map((p) => p.slug)).toEqual(['post-5'])
-    expect(fake.callsTo('find', 'news').at(-1)!.args.where).toEqual(VISIBLE)
   })
 
   it('getPublishedPost finds a visible post and refuses a draft, a scheduled post and an unknown slug', async () => {
     const { getPublishedPost } = await import('../lib/news-queries')
     expect((await getPublishedPost('post-2'))?.title).toBe('Post 2')
-    expect(fake.callsTo('find', 'news')[0].args.where).toEqual({ and: [{ slug: { equals: 'post-2' } }, ...VISIBLE.and] })
+    expect(fake.callsTo('find', 'news').at(-1)!.args.where).toEqual({ and: [{ slug: { equals: 'post-2' } }, { status: { equals: 'published' } }] })
+    const asked = fake.callsTo('find', 'news').length
     expect(await getPublishedPost('post-3')).toBeNull()
     expect(await getPublishedPost('post-4')).toBeNull()
     expect(await getPublishedPost('nope')).toBeNull()
     expect(await getPublishedPost('')).toBeNull()
+    // An address that is not a visible post asks for the list only, never for the post itself.
+    expect(fake.callsTo('find', 'news').slice(asked).every((c) => !('and' in (c.args.where as object)))).toBe(true)
   })
 
   it('the scheduled post becomes visible once its time passes', async () => {
@@ -85,7 +88,6 @@ describe('news queries', () => {
     const { listPublishedNewsSlugs, hasPublishedNews } = await import('../lib/news-queries')
     expect((await listPublishedNewsSlugs()).map((p) => p.slug)).toEqual(['post-1', 'post-2', 'post-5'])
     expect(await hasPublishedNews()).toBe(true)
-    expect(fake.callsTo('count', 'news')[0].args.where).toEqual(VISIBLE)
     fake.store.news = [post(9, { publishedAt: '2026-11-01T00:00:00.000Z' })]
     expect(await hasPublishedNews()).toBe(false)
   })

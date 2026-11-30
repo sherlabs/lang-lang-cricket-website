@@ -75,6 +75,7 @@ import { SiteSettings } from './payload/globals/SiteSettings'
 import { OfficeSettings } from './payload/globals/OfficeSettings'
 import { SocialSettings } from './payload/globals/SocialSettings'
 import { Theme } from './payload/globals/Theme'
+import { withPublicCacheGlobalHooks, withPublicCacheHooks } from './payload/hooks/publicCache'
 import { guardLegacyBlobDeletes } from './payload/plugins/guardLegacyBlobDeletes'
 
 // First statement: every entry point (next dev/start/build, the payload CLI incl.
@@ -144,8 +145,9 @@ export default buildConfig({
   graphQL: { disable: true },
   // Present only when outbound mail is configured (EMAIL_PROVIDER, key, from address); otherwise forgot-password stays refused.
   email: emailAdapterForPayload(),
-  collections: [Users, Media, Documents, GalleryPhotos, Sponsors, People, Announcements, Events, EventRsvps, EventPhotos, Stories, Players, PlayerAliases, PlayerSeasons, PlayerSyncRuns, PlayerSponsors, Yearbooks, Pages, News, Matches, MatchInnings, MatchAppearances, MatchBatting, MatchBowling, MatchFielding, SavedReports, MergeLog, AiDraftCounter, ThrottleHits, AuthBrokerJtis, FantasySeasons, FantasyRoundState, FantasyPrices, FantasyEntries, FantasySquads, PlayerSelectionProfiles, SelectionFixtures, Availability, Squads, SquadMembers, TeamSheets, BestPlayerBallots, NetSessions, NetAttendance, SocialPosts, SocialPostTargets, Members, OfficeAuditLog, MembershipTiers, Memberships, FeeSeasons, FeeCharges, FeePayments, FeeWaivers, VolunteerWeeks, VolunteerShifts, VolunteerAssignments, VolunteerAvailability, VolunteerHours, CommitteeSeats, MeetingTemplates, Meetings, MeetingItems, MeetingAttendance, MeetingMotions, MeetingActions, OfficeFiles, CommitteeDocuments, PlanPillars, PlanObjectives, DiaryJobs, EmailCampaigns, EmailRecipients, EmailSuppressions, StockItems, StockIssues, StockMovements],
-  globals: [Club, ClubApparel, SiteSettings, Theme, SelectionSettings, SocialSettings, OfficeSettings],
+  // Every write expires the public cache entries that read it (lib/cache/tags.ts).
+  collections: withPublicCacheHooks([Users, Media,Documents, GalleryPhotos, Sponsors, People, Announcements, Events, EventRsvps, EventPhotos, Stories, Players, PlayerAliases, PlayerSeasons, PlayerSyncRuns, PlayerSponsors, Yearbooks, Pages, News, Matches, MatchInnings, MatchAppearances, MatchBatting, MatchBowling, MatchFielding, SavedReports, MergeLog, AiDraftCounter, ThrottleHits, AuthBrokerJtis, FantasySeasons, FantasyRoundState, FantasyPrices, FantasyEntries, FantasySquads, PlayerSelectionProfiles, SelectionFixtures, Availability, Squads, SquadMembers, TeamSheets, BestPlayerBallots, NetSessions, NetAttendance, SocialPosts, SocialPostTargets, Members, OfficeAuditLog, MembershipTiers, Memberships, FeeSeasons, FeeCharges, FeePayments, FeeWaivers, VolunteerWeeks, VolunteerShifts, VolunteerAssignments, VolunteerAvailability, VolunteerHours, CommitteeSeats, MeetingTemplates, Meetings, MeetingItems, MeetingAttendance, MeetingMotions, MeetingActions, OfficeFiles, CommitteeDocuments, PlanPillars, PlanObjectives, DiaryJobs, EmailCampaigns, EmailRecipients, EmailSuppressions, StockItems, StockIssues, StockMovements]),
+  globals: withPublicCacheGlobalHooks([Club,ClubApparel, SiteSettings, Theme, SelectionSettings, SocialSettings, OfficeSettings]),
   endpoints: [...historyImportEndpoints, ...selectorEndpoints],
   editor: lexicalEditor(),
   onInit: restrictBuiltinCollections,

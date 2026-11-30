@@ -1,4 +1,6 @@
 import 'server-only'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import type { Story } from '@/lib/domain'
 import type { Story as StoryDoc } from '@/payload-types'
 import { getPayloadClient } from '@/lib/payload/client'
@@ -14,40 +16,46 @@ import { isTokenShaped } from '@/lib/story-tokens'
  */
 
 export async function listPublishedStories(): Promise<Story[]> {
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'stories',
-    where: { status: { equals: 'published' } },
-    sort: '-publishedAt',
-    pagination: false,
-    depth: 1,
-    // Card fields only: no body (and so none of its media docs) for the list page.
-    select: {
-      slug: true,
-      title: true,
-      excerpt: true,
-      coverImage: true,
-      authorName: true,
-      status: true,
-      publishedAt: true,
-      createdAt: true,
-      updatedAt: true,
-    },
+  return publicRead(['stories-published'], dbTags('stories', 'media'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'stories',
+      where: { status: { equals: 'published' } },
+      sort: '-publishedAt',
+      pagination: false,
+      depth: 1,
+      // Card fields only: no body (and so none of its media docs) for the list page.
+      select: {
+        slug: true,
+        title: true,
+        excerpt: true,
+        coverImage: true,
+        authorName: true,
+        status: true,
+        publishedAt: true,
+        createdAt: true,
+        updatedAt: true,
+      },
+    })
+    // `content` and the moderation fields are absent; toStory maps them to null/false.
+    return docs.map((d) => toStory(d as StoryDoc))
   })
-  // `content` and the moderation fields are absent; toStory maps them to null/false.
-  return docs.map((d) => toStory(d as StoryDoc))
 }
 
 export async function getPublishedStoryBySlug(slug: string): Promise<Story | null> {
   if (typeof slug !== 'string' || !slug) return null
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'stories',
-    where: { and: [{ slug: { equals: slug } }, { status: { equals: 'published' } }] },
-    limit: 1,
-    depth: 1,
+  // Only a slug the public list knows reaches the database, so guessed addresses cost nothing.
+  if (!(await listPublishedStories()).some((s) => s.slug === slug)) return null
+  return publicRead(['story', slug], dbTags('stories', 'media'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'stories',
+      where: { and: [{ slug: { equals: slug } }, { status: { equals: 'published' } }] },
+      limit: 1,
+      depth: 1,
+    })
+    return docs[0] ? toStory(docs[0]) : null
   })
-  return docs[0] ? toStory(docs[0]) : null
 }
 
 async function findByToken(field: 'editToken' | 'viewToken', token: string) {

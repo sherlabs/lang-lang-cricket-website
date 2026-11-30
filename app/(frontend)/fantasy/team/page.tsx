@@ -8,9 +8,7 @@ import { StatsSubNav } from '@/components/stats/stats-sub-nav'
 import { btnQuiet } from '@/components/selector/styles'
 import { CLUB_LOCALE, CLUB_TIMEZONE, fantasyPaths } from '@/config/site'
 import { getClub } from '@/lib/club'
-import { getTeamView, getViewer } from '@/lib/fantasy/queries'
-import { getPlayableCompetition } from '@/lib/fantasy/store'
-import { getPayloadClient } from '@/lib/payload/client'
+import { getLiveCompetition, getTeamView, getViewer } from '@/lib/fantasy/queries'
 import { titleWithSuffix } from '@/lib/site-metadata'
 import { changePinAction, deviceCodeAction, forgetAction, saveSquadAction } from '../actions'
 
@@ -25,10 +23,9 @@ const lockFormat = new Intl.DateTimeFormat(CLUB_LOCALE, { timeZone: CLUB_TIMEZON
 
 /** The manager's own team. Needs the remembered-device cookie; without it the page only says to use the club's link (it never reveals the link). */
 export default async function FantasyTeamPage() {
-  const payload = await getPayloadClient()
-  const live = await getPlayableCompetition(payload)
+  const live = await getLiveCompetition()
   if (!live) notFound()
-  const viewer = await getViewer(payload, live.season, live.settings.linkVersion)
+  const viewer = await getViewer(live.season, live.settings.linkVersion)
   if (!viewer.entry) {
     return (
       <main>

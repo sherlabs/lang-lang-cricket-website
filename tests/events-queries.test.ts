@@ -183,8 +183,9 @@ describe('getEventPhotosPublic', () => {
     const photos = await getEventPhotosPublic(5)
     expect(photos).toEqual([{ url: 'https://x.public.blob.vercel-storage.com/first.jpg' }, { url: 'https://x.public.blob.vercel-storage.com/approved.jpg' }])
     expect(fake.callsTo('find', 'event-photos')[0].args).toMatchObject({
-      where: { and: [{ event: { equals: 5 } }, { status: { equals: 'approved' } }] },
+      where: { status: { equals: 'approved' } },
       sort: ['sortOrder', 'id'],
+      select: { event: true, url: true },
     })
   })
 })
@@ -199,9 +200,8 @@ describe('public query shape (spec §2, §14)', () => {
     await q.getEventById(1)
     const finds = fake.callsTo('find', 'events')
     expect(finds).toHaveLength(3)
+    // All three read the one cached list (outside Next nothing is cached, so it is asked for each time).
     for (const f of finds) expect(f.args).toMatchObject({ joins: false })
-    expect(finds[1].args.where).toEqual({ type: { equals: 'one_time' } })
-    expect(finds[2].args.where).toEqual({ id: { equals: 1 } })
   })
 
   it('getEventById maps the doc to the domain shape and returns null for a bad or missing id', async () => {
@@ -227,7 +227,8 @@ describe('public query shape (spec §2, §14)', () => {
     load()
     const { getRsvpTally } = await import('@/lib/events-queries')
     expect(await getRsvpTally(5, new Date('2026-11-05T18:00:00.000Z'))).toEqual({ yes: 2, no: 1 })
-    expect(fake.callsTo('count', 'event-rsvps')).toHaveLength(2)
+    // Only the three fields a count needs are read: no name, email, note or token reaches the cache.
+    expect(fake.callsTo('find', 'event-rsvps')[0].args.select).toEqual({ event: true, occurrenceDate: true, response: true })
   })
 
   it('listGoingCounts groups future "yes" answers by event + occurrence', async () => {
@@ -243,7 +244,7 @@ describe('public query shape (spec §2, §14)', () => {
     const { listGoingCounts } = await import('@/lib/events-queries')
     const counts = await listGoingCounts()
     expect([...counts.entries()]).toEqual([['5:2026-11-05T18:00:00.000Z', 2]])
-    expect(fake.callsTo('find', 'event-rsvps')[0].args).toMatchObject({ select: { event: true, occurrenceDate: true }, pagination: false })
+    expect(fake.callsTo('find', 'event-rsvps')[0].args).toMatchObject({ select: { event: true, occurrenceDate: true, response: true }, pagination: false })
   })
 
   it('getRsvpByToken refuses a non-UUID-shaped token without querying', async () => {

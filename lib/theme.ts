@@ -1,7 +1,9 @@
 import 'server-only'
 import { unstable_cache } from 'next/cache'
 import { cache } from 'react'
-import { getClub, type Club } from '@/lib/club'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
+import { getClub, readClub, type Club } from '@/lib/club'
 import { getPayloadClient } from '@/lib/payload/client'
 import { requestTimings } from '@/lib/admin/timing'
 import { ADMIN_THEME_TAG, adminThemeCache } from '@/lib/theme/admin-cache'
@@ -22,14 +24,17 @@ let warned = false
  * theme.crest, then the legacy Club details logo, then the bundled crest (resolved in `resolveTheme`).
  */
 async function readTheme(): Promise<ResolvedTheme> {
-  const [payload, club] = await Promise.all([getPayloadClient(), getClub()])
+  // `readClub`, not `getClub`: a club read that failed must fail this read too, or a default crest would be cached.
+  const [payload, club] = await Promise.all([getPayloadClient(), readClub()])
   const doc = await payload.findGlobal({ slug: 'theme', depth: 1 })
   return resolveTheme(doc, { clubLogoUrl: club.logoUrl })
 }
 
+const publicTheme = () => publicRead(['theme'], dbTags('theme', 'club', 'club-apparel', 'media'), readTheme)
+
 export const getTheme = cache(async (): Promise<ResolvedTheme> => {
   try {
-    return await readTheme()
+    return await publicTheme()
   } catch (err) {
     if (themeReadFailureIsFatal()) throw err
     if (!warned) {

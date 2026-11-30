@@ -5,10 +5,8 @@ import { PageHeader } from '@/components/page-header'
 import { StatsSubNav } from '@/components/stats/stats-sub-nav'
 import { CLUB_LOCALE, CLUB_TIMEZONE, fantasyPaths } from '@/config/site'
 import { getClub } from '@/lib/club'
-import { canSeeLeaderboard, getLeaderboardView, getViewer } from '@/lib/fantasy/queries'
+import { canSeeLeaderboard, getLeaderboardView, getLiveCompetition, getViewer } from '@/lib/fantasy/queries'
 import { SCORING_KEYS, SCORING_LABELS } from '@/lib/fantasy/rules'
-import { getPlayableCompetition } from '@/lib/fantasy/store'
-import { getPayloadClient } from '@/lib/payload/client'
 import { titleWithSuffix } from '@/lib/site-metadata'
 import { cn } from '@/lib/utils'
 
@@ -28,10 +26,9 @@ const stamp = new Intl.DateTimeFormat(CLUB_LOCALE, { timeZone: CLUB_TIMEZONE, da
 
 export default async function FantasyLeaderboardPage({ searchParams }: Props) {
   const sp = await searchParams
-  const payload = await getPayloadClient()
-  const live = await getPlayableCompetition(payload)
+  const live = await getLiveCompetition()
   if (!live) notFound()
-  const viewer = await getViewer(payload, live.season, live.settings.linkVersion)
+  const viewer = await getViewer(live.season, live.settings.linkVersion)
   const roundParam = typeof sp.round === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sp.round) ? sp.round : null
   const allowed = canSeeLeaderboard(live.settings, viewer)
   const view = allowed ? await getLeaderboardView(live.settings, live.season, viewer, roundParam) : null

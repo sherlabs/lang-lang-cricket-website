@@ -1,4 +1,6 @@
 import 'server-only'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import type { GalleryPhoto, Sponsor } from '@/lib/domain'
 import type { Yearbook as YearbookDoc } from '@/payload-types'
 import { getPayloadClient } from '@/lib/payload/client'
@@ -48,66 +50,57 @@ const populated = <T extends object>(xs: (number | T)[] | null | undefined): T[]
 
 /** Published yearbooks, newest season first. Card fields only. */
 export async function listPublishedYearbooks(): Promise<YearbookSummary[]> {
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'yearbooks',
-    where: PUBLISHED,
-    sort: '-seasonName',
-    pagination: false,
-    depth: 1,
-    select: { slug: true, title: true, seasonName: true, premiership: true, cover: true, publishedAt: true, updatedAt: true },
+  return publicRead(['yearbooks-published'], dbTags('yearbooks', 'media'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'yearbooks',
+      where: PUBLISHED,
+      sort: '-seasonName',
+      pagination: false,
+      depth: 1,
+      select: { slug: true, title: true, seasonName: true, premiership: true, cover: true, publishedAt: true, updatedAt: true },
+    })
+    return docs.map((d) => summary(d as YearbookDoc))
   })
-  return docs.map((d) => summary(d as YearbookDoc))
 }
 
 /** The full published yearbook for a slug, or null (draft, unknown, malformed). */
 export async function getPublishedYearbookBySlug(slug: string): Promise<Yearbook | null> {
-  if (typeof slug !== 'string' || !slug) return null
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'yearbooks',
-    where: { and: [{ slug: { equals: slug } }, PUBLISHED] },
-    limit: 1,
-    depth: 2,
+  // Only a slug the public list knows reaches the database, so guessed addresses cost nothing.
+  if (!(await getPublishedYearbookMeta(slug))) return null
+  return publicRead(['yearbook', slug], dbTags('yearbooks', 'media', 'gallery-photos', 'sponsors'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'yearbooks',
+      where: { and: [{ slug: { equals: slug } }, PUBLISHED] },
+      limit: 1,
+      depth: 2,
+    })
+    const d = docs[0]
+    if (!d) return null
+    return {
+      ...summary(d),
+      presidentMessage: d.presidentMessage ?? '',
+      coachMessage: d.coachMessage ?? '',
+      sponsorMessage: d.sponsorMessage ?? '',
+      seasonSummary: d.seasonSummary ?? '',
+      seasonSummaryAi: Boolean(d.seasonSummaryAi) && Boolean(d.seasonSummary?.trim()),
+      photos: populated(d.photos).map(toGalleryPhoto).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
+      sponsors: populated(d.featuredSponsors).map(toSponsor),
+    }
   })
-  const d = docs[0]
-  if (!d) return null
-  return {
-    ...summary(d),
-    presidentMessage: d.presidentMessage ?? '',
-    coachMessage: d.coachMessage ?? '',
-    sponsorMessage: d.sponsorMessage ?? '',
-    seasonSummary: d.seasonSummary ?? '',
-    seasonSummaryAi: Boolean(d.seasonSummaryAi) && Boolean(d.seasonSummary?.trim()),
-    photos: populated(d.photos).map(toGalleryPhoto).sort((a, b) => a.sortOrder - b.sortOrder || a.id - b.id),
-    sponsors: populated(d.featuredSponsors).map(toSponsor),
-  }
 }
 
 /** `generateMetadata` read: title, season, cover and dates only. */
 export async function getPublishedYearbookMeta(slug: string): Promise<YearbookSummary | null> {
   if (typeof slug !== 'string' || !slug) return null
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'yearbooks',
-    where: { and: [{ slug: { equals: slug } }, PUBLISHED] },
-    limit: 1,
-    depth: 1,
-    select: { slug: true, title: true, seasonName: true, premiership: true, cover: true, publishedAt: true, updatedAt: true },
-  })
-  return docs[0] ? summary(docs[0] as YearbookDoc) : null
+  return (await listPublishedYearbooks()).find((y) => y.slug === slug) ?? null
 }
 
 /** Sitemap read: slug and last-modified for published yearbooks. */
 export async function listPublishedYearbookSlugs(): Promise<{ slug: string; updatedAt: Date }[]> {
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'yearbooks',
-    where: PUBLISHED,
-    pagination: false,
-    depth: 0,
-    select: { slug: true, updatedAt: true },
-    sort: 'id',
-  })
-  return docs.filter((d) => d.slug).map((d) => ({ slug: d.slug as string, updatedAt: new Date(d.updatedAt) }))
+  return (await listPublishedYearbooks())
+    .filter((y) => y.slug)
+    .sort((a, b) => a.id - b.id)
+    .map((y) => ({ slug: y.slug, updatedAt: y.updatedAt }))
 }

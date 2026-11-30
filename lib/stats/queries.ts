@@ -1,5 +1,6 @@
 import 'server-only'
-import { unstable_cache } from 'next/cache'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import { getPayloadClient } from '@/lib/payload/client'
 import { isActive, shownName } from '@/lib/players/view'
 import type { HonourPlayer } from './honours'
@@ -17,7 +18,10 @@ import { ALL_STATS_TAGS, STATS_TAG } from './tags'
  * season (`['stat-rows', 'v2', season]`; bump the version when the column layout changes) to stay far below the 2MB `unstable_cache` entry cap.
  */
 export { STATS_TAG }
-const REVALIDATE_SECONDS = 3600
+const STAT_TAGS = [
+  ...ALL_STATS_TAGS,
+  ...dbTags('players', 'player-seasons', 'player-sync-runs', 'matches', 'match-innings', 'match-appearances', 'match-batting', 'match-bowling', 'match-fielding'),
+]
 
 export type PlayerLite = { id: number; name: string; slug: string }
 export type StatData = { rows: StatRow[]; seasons: SeasonInfo[]; players: Map<number, PlayerLite> }
@@ -30,18 +34,8 @@ const COUNT_KEYS = [
 /** Columnar per-season payload: `rows[i] = [playerId, seasonOrder, teamIdx, gradeIdx, ...COUNT_KEYS, notOut]`. */
 type SlimSeason = { seasonName: string; teams: string[]; grades: string[]; rows: number[][] }
 
-/**
- * `unstable_cache` needs a Next incremental cache; outside a Next request (vitest, `payload run`
- * scripts) it throws that exact invariant, and the loader is simply run uncached.
- */
-export async function cached<T>(keyParts: string[], loader: () => Promise<T>): Promise<T> {
-  try {
-    return await unstable_cache(loader, keyParts, { tags: [...ALL_STATS_TAGS], revalidate: REVALIDATE_SECONDS })()
-  } catch (err) {
-    if (err instanceof Error && /incrementalCache missing/.test(err.message)) return loader()
-    throw err
-  }
-}
+/** The shared stats cache: both stats tags plus the stored rows' own tags. Outside Next the loader runs uncached. */
+export const cached = <T>(keyParts: string[], loader: () => Promise<T>): Promise<T> => publicRead(keyParts, STAT_TAGS, loader)
 
 type SeasonDoc = {
   player: number | { id: number }
@@ -143,12 +137,14 @@ export async function getAllStatRowsForAdmin(): Promise<StatData> {
 
 /** The latest finished sync run, for "as of" lines. Null when no run has finished. */
 export async function getLastSyncAt(): Promise<Date | null> {
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'player-sync-runs', where: { status: { equals: 'ok' } }, sort: '-finishedAt', limit: 1, depth: 0,
+  return publicRead(['stat-last-sync'], dbTags('player-sync-runs'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'player-sync-runs', where: { status: { equals: 'ok' } }, sort: '-finishedAt', limit: 1, depth: 0, select: { finishedAt: true },
+    })
+    const at = (docs[0] as { finishedAt?: string | null } | undefined)?.finishedAt
+    return at ? new Date(at) : null
   })
-  const at = (docs[0] as { finishedAt?: string | null } | undefined)?.finishedAt
-  return at ? new Date(at) : null
 }
 
 

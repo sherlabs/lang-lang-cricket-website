@@ -1,7 +1,8 @@
 import 'server-only'
 import { sql } from '@payloadcms/db-postgres/drizzle'
-import { unstable_cache } from 'next/cache'
 import type { Payload } from 'payload'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import { MATCH_SCHEMA } from '@/lib/match-store/db'
 import { getPayloadClient } from '@/lib/payload/client'
 import { getStatsSettings } from '@/lib/site-settings'
@@ -29,14 +30,8 @@ async function load(): Promise<LabelSample[]> {
   return loadLabelSamples(await getPayloadClient())
 }
 
-async function cachedSamples(): Promise<LabelSample[]> {
-  try {
-    return await unstable_cache(load, ['label-samples', 'v1'], { tags: [...ALL_STATS_TAGS], revalidate: 3600 })()
-  } catch (err) {
-    if (err instanceof Error && /incrementalCache missing/.test(err.message)) return load()
-    throw err
-  }
-}
+const cachedSamples = (): Promise<LabelSample[]> =>
+  publicRead(['label-samples', 'v1'], [...ALL_STATS_TAGS, ...dbTags('player-seasons', 'matches')], load)
 
 /** The label map for this request: cached samples (stats tags) plus the current renames. */
 export async function getLabelMap(): Promise<LabelMap> {

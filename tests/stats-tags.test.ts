@@ -23,7 +23,7 @@ describe('stats cache tags', () => {
     const queries = readFileSync(path.join(root, 'lib/stats/queries.ts'), 'utf8')
     expect(queries).toMatch(/export \{ STATS_TAG \}/)
     expect(queries).not.toMatch(/export const STATS_TAG/)
-    expect(queries).toMatch(/tags: \[\.\.\.ALL_STATS_TAGS\]/)
+    expect(queries).toMatch(/STAT_TAGS = \[\s*\.\.\.ALL_STATS_TAGS/)
   })
 
   it('revalidates both tags with immediate expiry', async () => {

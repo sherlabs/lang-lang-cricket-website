@@ -21,7 +21,7 @@ vi.mock('next/headers', () => ({
     },
   }),
 }))
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), unstable_cache: (load: () => unknown) => load }))
 vi.mock('@/lib/payload/client', () => ({ getPayloadClient: async () => fake }))
 
 /** Payload-shaped event docs (dates as ISO strings, mealOptions as rows, dayOfWeek as a string). */
@@ -281,7 +281,7 @@ describe('submitRsvp', () => {
     it('reads the event with joins disabled', async () => {
       const { submitRsvp } = await import('@/app/(frontend)/events/actions')
       await submitRsvp(formData({ eventId: '1', occurrenceDate: ONE_TIME_ISO, response: 'yes', name: 'Pat' }))
-      expect(fake.callsTo('find', 'events')[0].args).toMatchObject({ joins: false, where: { id: { equals: 1 } } })
+      expect(fake.callsTo('find', 'events')[0].args).toMatchObject({ joins: false })
     })
 
     it('rejects over-long text instead of storing it', async () => {

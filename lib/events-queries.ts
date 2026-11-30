@@ -1,5 +1,6 @@
 import 'server-only'
-import type { Where } from 'payload'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import type { Event, EventPhoto, EventRsvp } from '@/lib/domain'
 import { getPayloadClient } from '@/lib/payload/client'
 import { toEvent, toEventRsvp } from '@/lib/payload/mappers'
@@ -13,29 +14,26 @@ import { isRsvpResponse, type RsvpResponse, type RsvpTally } from './rsvp-respon
  * - every `events` read passes `joins: false` (the `rsvps`/`photos` joins would load tokens,
  *   emails and pending photos);
  * - photo reads filter `status: approved` themselves;
- * - RSVPs are only ever counted, or looked up by a token-shaped edit token.
- * Every comparison against "now" uses `nowAsEventClock()` (wall-clock-as-UTC).
+ * - RSVPs are only ever counted (event, date and answer are all that is cached), or looked up live by a
+ *   token-shaped edit token.
+ * Every comparison against "now" uses `nowAsEventClock()` (wall-clock-as-UTC) and happens after the cache.
  */
 
 export type UpcomingItem = { event: Event; occurrenceDate: Date }
 
 const UPCOMING_WEEKS_AHEAD = 6
 
-async function findEvents(where?: Where): Promise<Event[]> {
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'events',
-    ...(where ? { where } : {}),
-    sort: 'id',
-    pagination: false,
-    depth: 1,
-    joins: false,
+/** Every event, in id order. */
+export async function listAllEvents(): Promise<Event[]> {
+  return publicRead(['events'], dbTags('events', 'media'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({ collection: 'events', sort: 'id', pagination: false, depth: 1, joins: false })
+    return docs.map(toEvent)
   })
-  return docs.map(toEvent)
 }
 
 export async function listUpcomingItems(): Promise<UpcomingItem[]> {
-  const all = await findEvents()
+  const all = await listAllEvents()
   const now = nowAsEventClock()
   const items: UpcomingItem[] = []
 
@@ -61,18 +59,35 @@ export async function listUpcomingItems(): Promise<UpcomingItem[]> {
 }
 
 export async function listPastOneTimeEvents(): Promise<Event[]> {
-  const all = await findEvents({ type: { equals: 'one_time' } })
+  const all = await listAllEvents()
   const now = nowAsEventClock()
   return all
-    .filter((e) => e.eventDate && getOneTimeEventDateTime({ eventDate: e.eventDate, eventTime: e.eventTime }) < now)
+    .filter((e) => e.type === 'one_time' && e.eventDate && getOneTimeEventDateTime({ eventDate: e.eventDate, eventTime: e.eventTime }) < now)
     .sort((a, b) => (b.eventDate?.getTime() ?? 0) - (a.eventDate?.getTime() ?? 0))
 }
 
 export async function getEventById(id: number): Promise<Event | null> {
   if (!Number.isInteger(id) || id <= 0) return null
-  const [event] = await findEvents({ id: { equals: id } })
-  return event ?? null
+  return (await listAllEvents()).find((e) => e.id === id) ?? null
 }
+
+/** Every approved photo with its event, in admin sort order. A pending or rejected photo never enters the cache. */
+const approvedPhotos = (): Promise<{ eventId: number; url: string }[]> =>
+  publicRead(['event-photos-approved'], dbTags('event-photos'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'event-photos',
+      where: { status: { equals: 'approved' } },
+      sort: ['sortOrder', 'id'],
+      pagination: false,
+      depth: 0,
+      select: { event: true, url: true },
+    })
+    return docs.flatMap((d) => {
+      const eventId = typeof d.event === 'number' ? d.event : d.event?.id
+      return eventId && d.url ? [{ eventId, url: d.url }] : []
+    })
+  })
 
 /**
  * Recap photos for a past event, in admin sort order. Public: only ever
@@ -80,57 +95,46 @@ export async function getEventById(id: number): Promise<Event | null> {
  * approved by an admin must never appear here.
  */
 export async function getEventPhotosPublic(eventId: number): Promise<EventPhoto[]> {
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'event-photos',
-    where: { and: [{ event: { equals: eventId } }, { status: { equals: 'approved' } }] },
-    sort: ['sortOrder', 'id'],
-    pagination: false,
-    depth: 0,
-  })
-  return docs.filter((d) => d.url).map((d) => ({ url: d.url as string }))
+  return (await approvedPhotos()).filter((p) => p.eventId === eventId).map((p) => ({ url: p.url }))
 }
+
+type CountRow = { eventId: number; at: string; response: string }
+
+/** What the public counts need and nothing more: no name, email, note or token. */
+const rsvpCountRows = (): Promise<CountRow[]> =>
+  publicRead(['rsvp-counts'], dbTags('event-rsvps'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'event-rsvps',
+      select: { event: true, occurrenceDate: true, response: true },
+      pagination: false,
+      depth: 0,
+    })
+    return docs.flatMap((d) => {
+      const eventId = typeof d.event === 'number' ? d.event : d.event?.id
+      return eventId && d.occurrenceDate ? [{ eventId, at: new Date(d.occurrenceDate).toISOString(), response: String(d.response ?? '') }] : []
+    })
+  })
 
 /** Public tally for one occurrence — counts only, never names/emails/notes. */
 export async function getRsvpTally(eventId: number, occurrenceDate: Date): Promise<RsvpTally> {
-  const payload = await getPayloadClient()
-  const count = async (response: RsvpResponse) =>
-    (
-      await payload.count({
-        collection: 'event-rsvps',
-        where: {
-          and: [
-            { event: { equals: eventId } },
-            { occurrenceDate: { equals: occurrenceDate.toISOString() } },
-            { response: { equals: response } },
-          ],
-        },
-      })
-    ).totalDocs
-  const [yes, no] = await Promise.all([count('yes'), count('no')])
-  return { yes, no }
+  const at = occurrenceDate.toISOString()
+  const rows = (await rsvpCountRows()).filter((r) => r.eventId === eventId && r.at === at)
+  const count = (response: RsvpResponse) => rows.filter((r) => r.response === response).length
+  return { yes: count('yes'), no: count('no') }
 }
 
 /**
  * "Going" counts for every future occurrence, keyed by `rsvpKey(eventId, occurrenceDate)` —
- * for the small pill on the upcoming cards. Grouped in JS over a narrow `select`.
+ * for the small pill on the upcoming cards.
  */
 export async function listGoingCounts(): Promise<Map<string, number>> {
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'event-rsvps',
-    where: {
-      and: [{ response: { equals: 'yes' } }, { occurrenceDate: { greater_than_equal: nowAsEventClock().toISOString() } }],
-    },
-    select: { event: true, occurrenceDate: true },
-    pagination: false,
-    depth: 0,
-  })
+  const rows = await rsvpCountRows()
+  const now = nowAsEventClock().toISOString()
   const counts = new Map<string, number>()
-  for (const d of docs) {
-    const eventId = typeof d.event === 'number' ? d.event : d.event?.id
-    if (!eventId || !d.occurrenceDate) continue
-    const key = rsvpKey(eventId, new Date(d.occurrenceDate))
+  for (const r of rows) {
+    if (r.response !== 'yes' || r.at < now) continue
+    const key = rsvpKey(r.eventId, new Date(r.at))
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
   return counts
@@ -138,7 +142,7 @@ export async function listGoingCounts(): Promise<Map<string, number>> {
 
 /**
  * The RSVP behind an edit link. Server-only (no longer a callable server action). A token
- * that is not UUID-shaped never reaches the database.
+ * that is not UUID-shaped never reaches the database. Never cached.
  */
 export async function getRsvpByToken(token: string): Promise<EventRsvp | null> {
   if (!isTokenShaped(token)) return null

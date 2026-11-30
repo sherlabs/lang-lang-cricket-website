@@ -1,13 +1,17 @@
 import type { MetadataRoute } from 'next'
 import { getClub } from '@/lib/club'
-import { getPayloadClient } from '@/lib/payload/client'
+import { listAllEvents } from '@/lib/events-queries'
 import { listPublishedNewsSlugs } from '@/lib/news-queries'
 import { listPublishedPageSlugs } from '@/lib/pages-queries'
+import { listVisiblePlayerStamps } from '@/lib/players/queries'
+import { listPublishedStories } from '@/lib/stories-queries'
 import { listPublishedGamesForSitemap } from '@/lib/teams-queries'
+import { getCachedLeaderboardIndexable } from '@/lib/votes-queries'
 import { listPublishedYearbookSlugs } from '@/lib/yearbooks-queries'
-import { publicLeaderboardIndexable } from '@/lib/votes-queries'
 
-export const dynamic = 'force-dynamic' // DB-backed (Payload Local API): revalidate=3600 would bake a static-only sitemap at build
+// Dynamic so nothing is queried at build time (revalidate would bake a static-only sitemap). Every read below
+// comes from the data cache, so a crawler asking again does not touch the database.
+export const dynamic = 'force-dynamic'
 
 type Entry = MetadataRoute.Sitemap[number]
 
@@ -48,52 +52,20 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }))
 
   try {
-    const payload = await getPayloadClient()
+    // Each list states its own public filter (visible players, published content).
     const [playerRows, storyRows, eventRows, yearbookRows, pageRows, newsRows] = await Promise.all([
-      // Public filter stated here (the Local API runs with overrideAccess): not hidden.
-      payload
-        .find({
-          collection: 'players',
-          where: { hidden: { equals: false } },
-          pagination: false,
-          depth: 0,
-          joins: false,
-          select: { slug: true, updatedAt: true },
-          sort: 'id',
-        })
-        .then((r) => r.docs.map((d) => ({ slug: d.slug, updatedAt: new Date(d.updatedAt) }))),
-      // Public filter stated here (the Local API runs with overrideAccess): published only.
-      payload
-        .find({
-          collection: 'stories',
-          where: { status: { equals: 'published' } },
-          pagination: false,
-          depth: 0,
-          select: { slug: true, updatedAt: true },
-          sort: 'id',
-        })
-        .then((r) => r.docs.map((d) => ({ slug: d.slug, updatedAt: new Date(d.updatedAt) }))),
-      // Events have no draft/visible flag: every row is public. joins:false — the Local API
-      // runs with overrideAccess and the rsvps/photos joins would otherwise be loaded.
-      payload
-        .find({ collection: 'events', pagination: false, depth: 0, joins: false, select: { createdAt: true }, sort: 'id' })
-        .then((r) => r.docs.map((d) => ({ id: d.id, createdAt: new Date(d.createdAt) }))),
-      // Published yearbooks only (the query states its own status filter).
+      listVisiblePlayerStamps(),
+      listPublishedStories(),
+      listAllEvents(), // events have no draft flag: every row is public
       listPublishedYearbookSlugs(),
-      // Published pages, and news posts whose date has come (each query states its own filter).
       listPublishedPageSlugs(),
       listPublishedNewsSlugs(),
     ])
     for (const p of playerRows) {
       entries.push({ url: `${SITE_URL}/players/${p.slug}`, lastModified: p.updatedAt, changeFrequency: 'monthly', priority: 0.5 })
     }
-    for (const s of storyRows) {
-      entries.push({
-        url: `${SITE_URL}/history/${s.slug}`,
-        lastModified: s.updatedAt,
-        changeFrequency: 'yearly',
-        priority: 0.5,
-      })
+    for (const s of [...storyRows].sort((a, b) => a.id - b.id)) {
+      entries.push({ url: `${SITE_URL}/history/${s.slug}`, lastModified: s.updatedAt, changeFrequency: 'yearly', priority: 0.5 })
     }
     for (const y of yearbookRows) {
       entries.push({ url: `${SITE_URL}/yearbooks/${y.slug}`, lastModified: y.updatedAt, changeFrequency: 'yearly', priority: 0.5 })
@@ -104,12 +76,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     for (const n of newsRows) {
       entries.push({ url: `${SITE_URL}/news/${n.slug}`, lastModified: n.updatedAt, changeFrequency: 'yearly', priority: 0.5 })
     }
-    // Published, non-removed teams of the last 60 days (the query states its own filter; a draft is never listed).
+    // Published, non-removed teams of the last 60 days (a draft is never listed).
     for (const g of await listPublishedGamesForSitemap()) {
       entries.push({ url: `${SITE_URL}/teams/${g.gameId}`, lastModified: g.lastModified, changeFrequency: 'daily', priority: 0.4 })
     }
     // The best-player leaderboard exists only while the committee has switched it on.
-    if (await publicLeaderboardIndexable(payload)) entries.push({ url: `${SITE_URL}/votes`, changeFrequency: 'weekly', priority: 0.4 })
+    if (await getCachedLeaderboardIndexable()) entries.push({ url: `${SITE_URL}/votes`, changeFrequency: 'weekly', priority: 0.4 })
     for (const e of eventRows) {
       entries.push({ url: `${SITE_URL}/events/${e.id}`, lastModified: e.createdAt, changeFrequency: 'weekly', priority: 0.6 })
     }

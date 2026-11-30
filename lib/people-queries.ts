@@ -1,4 +1,6 @@
 import 'server-only'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import type { Person } from '@/lib/domain'
 import type { LinkedPerson } from '@/lib/identity'
 import { expandPeople, rolesOf } from '@/lib/people'
@@ -19,16 +21,18 @@ import { toPerson } from '@/lib/payload/mappers'
  * the entries in that section are returned (so a leadership + committee person shows in both).
  */
 export async function listPeople(section?: string): Promise<Person[]> {
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'people',
-    sort: ['sortOrder', 'id'],
-    pagination: false,
-    depth: 2,
+  const cards = await publicRead(['people-cards'], dbTags('people', 'players', 'media'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'people',
+      sort: ['sortOrder', 'id'],
+      pagination: false,
+      depth: 2,
+    })
+    // Shared photo rule: the person's own picture, else the linked player's, else initials (Avatar).
+    const people = docs.map(toPerson).map((p) => ({ ...p, photoUrl: resolvePhotoUrl(p.photoUrl, p.playerPhotoUrl) }))
+    return expandPeople(people)
   })
-  // Shared photo rule: the person's own picture, else the linked player's, else initials (Avatar).
-  const people = docs.map(toPerson).map((p) => ({ ...p, photoUrl: resolvePhotoUrl(p.photoUrl, p.playerPhotoUrl) }))
-  const cards = expandPeople(people)
   return section ? cards.filter((p) => p.section === section) : cards
 }
 
@@ -39,17 +43,22 @@ export async function listPeople(section?: string): Promise<Person[]> {
 export async function getLinkedPeople(playerIds: readonly number[]): Promise<Map<number, LinkedPerson>> {
   const out = new Map<number, LinkedPerson>()
   if (playerIds.length === 0) return out
-  const payload = await getPayloadClient()
-  const { docs } = await payload.find({
-    collection: 'people',
-    where: { player: { in: [...playerIds] } },
-    sort: ['sortOrder', 'id'],
-    pagination: false,
-    depth: 1,
+  // Every linked person in one cached entry, whichever players are asked for.
+  const linked = await publicRead(['people-linked'], dbTags('people', 'players', 'media'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'people',
+      where: { player: { exists: true } },
+      sort: ['sortOrder', 'id'],
+      pagination: false,
+      depth: 1,
+    })
+    return docs.map(toPerson)
   })
+  const wanted = new Set(playerIds)
   // Own photo only here: the player's own photo is applied by the caller (identity.resolvePlayerIdentity).
-  for (const person of docs.map(toPerson)) {
-    if (person.playerId && !out.has(person.playerId)) {
+  for (const person of linked) {
+    if (person.playerId && wanted.has(person.playerId) && !out.has(person.playerId)) {
       // The player page shows every job ("President, First Aid Officer"); the main one sets the section.
       const role = rolesOf(person, person.moreRoles).map((r) => r.role).join(', ') || person.role
       out.set(person.playerId, { id: person.id, name: person.name, role, section: person.section, photoUrl: person.photoUrl })

@@ -1,9 +1,11 @@
 import 'server-only'
-import { unstable_cache } from 'next/cache'
 import { cache } from 'react'
 import { cookies, headers } from 'next/headers'
 import type { Payload, Where } from 'payload'
 import { CLUB_LOCALE, CLUB_TIMEZONE } from '@/config/site'
+import { SESSION_COOKIE_PREFIX } from '@/lib/admin/cookie-prefix'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import { getPayloadClient } from '@/lib/payload/client'
 import { getSeasonFacts, NO_YEAR_SEASON } from '@/lib/match-store/stats-queries'
 import { mergeFactSets } from '@/lib/stats/match/facts'
@@ -29,16 +31,17 @@ import type { FantasyRules, ScoringTable } from './rules'
  * join token are never read here. Points are computed from the cached public facts layer, so hidden players are already gone, and
  * juniors are dropped by the `isJunior` flag.
  */
-const REVALIDATE_SECONDS = 300
+const fantasyCached = <T>(keyParts: string[], sources: string[], loader: () => Promise<T>): Promise<T> =>
+  publicRead(keyParts, [FANTASY_TAG, ...dbTags(...sources)], loader)
 
-async function fantasyCached<T>(keyParts: string[], loader: () => Promise<T>): Promise<T> {
-  try {
-    return await unstable_cache(loader, keyParts, { tags: [FANTASY_TAG, ...ALL_STATS_TAGS], revalidate: REVALIDATE_SECONDS })()
-  } catch (err) {
-    if (err instanceof Error && /incrementalCache missing/.test(err.message)) return loader()
-    throw err
-  }
-}
+type Live = { settings: FantasySettings; season: FantasySeason }
+
+/** The playable competition as the public pages see it, from the cache. The committee's blocked-name list is left out. */
+export const getLiveCompetition = (): Promise<Live | null> =>
+  fantasyCached(['fantasy-live'], ['site-settings', 'fantasy-seasons'], async () => {
+    const live = await getPlayableCompetition(await getPayloadClient())
+    return live ? { settings: live.settings, season: { ...live.season, blockedWords: [] } } : null
+  })
 
 type SeasonRoundData = { inputs: RoundInputs; points: Record<string, [number, number][]> }
 
@@ -69,22 +72,46 @@ const summarise = (r: RoundView): RoundSummary => ({ key: r.key, label: roundLab
 /** Live round inputs, read once per request (the page, its metadata and the team view all ask). */
 const freshRoundInputs = cache(async (id: number, seasonStartYear: number): Promise<RoundInputs> => loadRoundInputs(await getPayloadClient(), { id, seasonStartYear }))
 
-export async function getSeasonRounds(payload: Payload, season: FantasySeason, now: Date = new Date()): Promise<{ rounds: RoundView[]; summaries: RoundSummary[]; points: Map<string, Map<number, number>>; reasons: Map<string, string> }> {
-  const data = await fantasyCached(['fantasy-round-data', 'v2', String(season.id), JSON.stringify(season.rules.scoring)], () => loadSeasonRoundData(season.id, season.seasonStartYear, season.rules.scoring))
-  // Round state is read fresh (a committee change must show at once); only the points come from the cache.
-  const fresh = await freshRoundInputs(season.id, season.seasonStartYear)
-  const rounds = buildRounds(fresh.fixtures, fresh.states, new Set(fresh.storedGameIds), now)
+type SeasonRounds = { rounds: RoundView[]; summaries: RoundSummary[]; points: Map<string, Map<number, number>>; reasons: Map<string, string> }
+
+const ROUND_SOURCES = ['selection-fixtures', 'fantasy-round-state', 'matches']
+
+async function seasonRounds(season: FantasySeason, inputs: RoundInputs, now: Date): Promise<SeasonRounds> {
+  const data = await publicRead(
+    ['fantasy-round-data', 'v2', String(season.id), JSON.stringify(season.rules.scoring)],
+    [FANTASY_TAG, ...ALL_STATS_TAGS, ...dbTags(...ROUND_SOURCES, 'players', 'fantasy-prices')],
+    () => loadSeasonRoundData(season.id, season.seasonStartYear, season.rules.scoring),
+  )
+  // The clock is applied here, after the caches: a round locks on time without any write.
+  const rounds = buildRounds(inputs.fixtures, inputs.states, new Set(inputs.storedGameIds), now)
   const points = new Map(Object.entries(data.points).map(([k, v]) => [k, new Map(v)]))
-  const reasons = new Map(fresh.states.filter((s) => s.scoredManually && s.scoredReason).map((s) => [s.weekendKey, s.scoredReason as string]))
+  const reasons = new Map(inputs.states.filter((s) => s.scoredManually && s.scoredReason).map((s) => [s.weekendKey, s.scoredReason as string]))
   return { rounds, summaries: rounds.map(summarise), points, reasons }
+}
+
+/** For signed-in managers and the committee: round state is read fresh; only the points come from the cache. */
+export async function getSeasonRounds(_payload: Payload, season: FantasySeason, now: Date = new Date()): Promise<SeasonRounds> {
+  return seasonRounds(season, await freshRoundInputs(season.id, season.seasonStartYear), now)
+}
+
+/** For the public pages: everything from the cache, which every write to its sources expires. */
+async function publicSeasonRounds(season: FantasySeason, now: Date): Promise<SeasonRounds> {
+  const inputs = await fantasyCached(['fantasy-round-inputs', String(season.id), String(season.seasonStartYear)], ROUND_SOURCES, async () =>
+    loadRoundInputs(await getPayloadClient(), { id: season.id, seasonStartYear: season.seasonStartYear }),
+  )
+  return seasonRounds(season, inputs, now)
 }
 
 // ---- Who is looking ----
 
 export type Viewer = { entry: EntryPublic | null; staff: boolean }
 
-export async function getViewer(payload: Payload, season: FantasySeason, linkVersion: number): Promise<Viewer> {
-  const raw = (await cookies()).get(fantasyCookieName())?.value
+export async function getViewer(season: FantasySeason, linkVersion: number): Promise<Viewer> {
+  const jar = await cookies()
+  const raw = jar.get(fantasyCookieName())?.value
+  // No remembered device and no admin session: nobody to look up, so the database is not touched.
+  if (!raw && !jar.get(`${SESSION_COOKIE_PREFIX}-token`)?.value) return { entry: null, staff: false }
+  const payload = await getPayloadClient()
   const remembered = raw ? await rememberedEntry(payload, raw, season, linkVersion) : null
   const { user } = await payload.auth({ headers: await headers() })
   return { entry: remembered?.entry ?? null, staff: isStaffUser(user) }
@@ -103,12 +130,14 @@ const overviewOnce = cache((): Promise<OverviewResult> => loadOverview(new Date(
 export const getOverview = (now?: Date): Promise<OverviewResult> => (now ? loadOverview(now) : overviewOnce())
 
 async function loadOverview(now: Date): Promise<OverviewResult> {
-  const payload = await getPayloadClient()
-  const live = await getPlayableCompetition(payload)
+  const live = await getLiveCompetition()
   if (!live) return null
-  const { rounds } = await getSeasonRounds(payload, live.season, now)
+  const { rounds } = await publicSeasonRounds(live.season, now)
   const open = currentRound(rounds, now)
-  const managers = (await payload.count({ collection: 'fantasy-entries', where: { and: [{ season: { equals: live.season.id } }, { disabled: { not_equals: true } }] }, overrideAccess: true })).totalDocs
+  const managers = await fantasyCached(['fantasy-managers', String(live.season.id)], ['fantasy-entries'], async () => {
+    const payload = await getPayloadClient()
+    return (await payload.count({ collection: 'fantasy-entries', where: { and: [{ season: { equals: live.season.id } }, { disabled: { not_equals: true } }] }, overrideAccess: true })).totalDocs
+  })
   return {
     overview: { competitionName: live.settings.competitionName, season: { name: live.season.name, rules: live.season.rules }, round: open ? summarise(open) : null, leaderboardOpen: live.settings.publicLeaderboard, managers },
     settings: live.settings,
@@ -130,24 +159,49 @@ export type LeaderboardView = {
   reasons: Record<string, string>
 }
 
-/** The shared leaderboard computation (the page and the admin export both use it). Only rounds that have locked count. */
-export async function computeLeaderboard(payload: Payload, season: FantasySeason, o: { round?: string | null; includeDisabled?: boolean; now?: Date } = {}): Promise<{ rows: LbRow[]; rounds: RoundSummary[]; selected: RoundSummary | null; reasons: Map<string, string> }> {
-  const now = o.now ?? new Date()
-  const { rounds, points, reasons } = await getSeasonRounds(payload, season, now)
+type Board = { rows: LbRow[]; rounds: RoundSummary[]; selected: RoundSummary | null; reasons: Map<string, string> }
+type BoardEntry = { id: number; teamName: string; joinedAt: EntryPublic['joinedAt'] }
+type BoardSources = {
+  rounds: () => Promise<SeasonRounds>
+  entries: () => Promise<BoardEntry[]>
+  squads: (entryIds: number[], lastLocked: string | null) => ReturnType<typeof lockedSquads>
+}
+
+const boardEntry = ({ id, teamName, joinedAt }: EntryPublic): BoardEntry => ({ id, teamName, joinedAt })
+
+/** Only rounds that have locked count. */
+async function board(season: FantasySeason, from: BoardSources, round: string | null): Promise<Board> {
+  const { rounds, points, reasons } = await from.rounds()
   const locked = rounds.filter((r) => r.status !== 'upcoming')
-  const selected = o.round ? (locked.find((r) => r.key === o.round) ?? null) : null
+  const selected = round ? (locked.find((r) => r.key === round) ?? null) : null
   const use = selected ? [selected] : locked
-  const entries = await listEntries(payload, season.id, { includeDisabled: o.includeDisabled })
+  const entries = await from.entries()
   const lastLocked = locked.length ? locked[locked.length - 1].key : null
-  const squads = await lockedSquads(payload, entries.map((e) => e.id), lastLocked)
+  const squads = await from.squads(entries.map((e) => e.id), lastLocked)
   const lbRounds: LbRound[] = use.map((r) => ({ key: r.key, points: points.get(r.key) ?? new Map(), provisional: r.provisional }))
-  const rows = buildLeaderboard({ entries: entries.map((e) => ({ id: e.id, teamName: e.teamName, joinedAt: e.joinedAt })), squads, rounds: lbRounds, captainMultiplier: season.rules.captainMultiplier })
+  const rows = buildLeaderboard({ entries, squads, rounds: lbRounds, captainMultiplier: season.rules.captainMultiplier })
   return { rows, rounds: locked.map(summarise), selected: selected ? summarise(selected) : null, reasons }
 }
 
+/** The fresh leaderboard (a manager's own rank and the admin export). */
+export async function computeLeaderboard(payload: Payload, season: FantasySeason, o: { round?: string | null; includeDisabled?: boolean; now?: Date } = {}): Promise<Board> {
+  const now = o.now ?? new Date()
+  return board(season, {
+    rounds: () => getSeasonRounds(payload, season, now),
+    entries: async () => (await listEntries(payload, season.id, { includeDisabled: o.includeDisabled })).map(boardEntry),
+    squads: (ids, lastLocked) => lockedSquads(payload, ids, lastLocked),
+  }, o.round ?? null)
+}
+
+/** The public leaderboard page, from the cache. A squad is cached only once its round has locked. */
 export async function getLeaderboardView(settings: FantasySettings, season: FantasySeason, viewer: Viewer, round: string | null, now: Date = new Date()): Promise<LeaderboardView> {
-  const payload = await getPayloadClient()
-  const r = await computeLeaderboard(payload, season, { round, now })
+  const r = await board(season, {
+    rounds: () => publicSeasonRounds(season, now),
+    entries: () => fantasyCached(['fantasy-board-entries', String(season.id)], ['fantasy-entries'], async () =>
+      (await listEntries(await getPayloadClient(), season.id)).map(boardEntry)),
+    squads: (ids, lastLocked) => fantasyCached(['fantasy-board-squads', String(season.id), String(lastLocked)], ['fantasy-entries', 'fantasy-squads'], async () =>
+      lockedSquads(await getPayloadClient(), ids, lastLocked)),
+  }, round)
   return {
     competitionName: settings.competitionName, seasonName: season.name, scoringRules: season.rules.scoring, captainMultiplier: season.rules.captainMultiplier,
     rounds: r.rounds, selected: r.selected, rows: r.rows, mine: viewer.entry ? viewer.entry.id : null, reasons: Object.fromEntries(r.reasons),
@@ -220,12 +274,5 @@ export async function getTeamView(settings: FantasySettings, season: FantasySeas
   }
 }
 
-/**
- * Does the Fantasy entry belong in the stats sub-menu? Only while the competition is on with an open season. Cached for a few
- * minutes under the fantasy tag (like the vote board entry), so the sub-menu does not query on every page.
- */
-export const getCachedFantasyOn = (): Promise<boolean> =>
-  fantasyCached(['fantasy-menu', 'v1'], async () => {
-    const payload = await getPayloadClient()
-    return (await getPlayableCompetition(payload)) !== null
-  })
+/** Does the Fantasy entry belong in the stats sub-menu? Only while the competition is on with an open season. */
+export const getCachedFantasyOn = async (): Promise<boolean> => (await getLiveCompetition()) !== null

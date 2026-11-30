@@ -6,7 +6,8 @@ let fake: PayloadFake
 let cookieValue: string | undefined
 let setCookie: { name: string; value: string } | null = null
 
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+const revalidateTag = vi.fn()
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: (...args: unknown[]) => revalidateTag(...args), unstable_cache: (load: () => unknown) => load }))
 vi.mock('next/headers', () => ({
   cookies: () => ({
     get: (name: string) => (name === RSVP_COOKIE && cookieValue !== undefined ? { value: cookieValue } : undefined),
@@ -143,7 +144,9 @@ describe('cancelRsvpByToken', () => {
     expect(result).toBeUndefined()
     const del = fake.callsTo('delete', 'event-rsvps')
     expect(del).toHaveLength(1)
-    expect(del[0].args).toMatchObject({ id: 1, overrideAccess: true, context: { disableRevalidate: true } })
+    expect(del[0].args).toMatchObject({ id: 1, overrideAccess: true, context: { disableRevalidate: true, deferPublicCache: true } })
+    // The cached public counts are expired by the action itself, once the response is out.
+    expect(revalidateTag).toHaveBeenCalledWith('db:event-rsvps', { expire: 0 })
     expect(del[0].args).not.toHaveProperty('where')
     expect(fake.store['event-rsvps']).toHaveLength(0)
     expect(setCookie!.name).toBe(RSVP_COOKIE)

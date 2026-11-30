@@ -1,5 +1,7 @@
 import 'server-only'
 import { cache } from 'react'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import type { Player, PlayerHonour, PlayerSeason } from '@/lib/domain'
 import { getLinkedPeople } from '@/lib/people-queries'
 import { resolvePlayerIdentity } from '@/lib/identity'
@@ -15,6 +17,27 @@ import { careerTotals, isActive, shownName, splitPlayers, toCard, yearsLabel, ty
  * seasons/aliases joins are admin-only data).
  */
 export async function listPublicPlayers(teamNamePrefix?: string) {
+  return publicRead(['public-players', teamNamePrefix ?? ''], dbTags('players', 'player-seasons', 'people', 'media'), () => loadPublicPlayers(teamNamePrefix))
+}
+
+/** Slug and last change of every visible player: the sitemap, and the guard against guessed profile addresses. */
+export async function listVisiblePlayerStamps(): Promise<{ slug: string; updatedAt: Date }[]> {
+  return publicRead(['player-stamps'], dbTags('players'), async () => {
+    const payload = await getPayloadClient()
+    const { docs } = await payload.find({
+      collection: 'players',
+      where: { hidden: { equals: false } },
+      pagination: false,
+      depth: 0,
+      joins: false,
+      sort: 'id',
+      select: { slug: true, updatedAt: true },
+    })
+    return docs.flatMap((d) => (d.slug ? [{ slug: d.slug, updatedAt: new Date(d.updatedAt) }] : []))
+  })
+}
+
+async function loadPublicPlayers(teamNamePrefix?: string) {
   const payload = await getPayloadClient()
   const [players, seasons] = await Promise.all([
     payload.find({ collection: 'players', where: { hidden: { equals: false } }, depth: 1, joins: false, pagination: false, sort: 'id' }),
@@ -55,6 +78,12 @@ export type PlayerProfile = {
 /** Shared by `generateMetadata` and the page through React `cache()` (one fetch per request). */
 export const getPlayerProfile = cache(async (slug: string, teamNamePrefix?: string): Promise<PlayerProfile | null> => {
   if (!slug) return null
+  // Only a slug of a visible player reaches the database, so guessed addresses cost nothing.
+  if (!(await listVisiblePlayerStamps()).some((p) => p.slug === slug)) return null
+  return publicRead(['player-profile', slug, teamNamePrefix ?? ''], dbTags('players', 'player-seasons', 'people', 'media'), () => loadPlayerProfile(slug, teamNamePrefix))
+})
+
+async function loadPlayerProfile(slug: string, teamNamePrefix?: string): Promise<PlayerProfile | null> {
   const payload = await getPayloadClient()
   const { docs } = await payload.find({
     collection: 'players',
@@ -85,4 +114,4 @@ export const getPlayerProfile = cache(async (slug: string, teamNamePrefix?: stri
     honours, seasons, career: seasons.length ? careerTotals(seasons) : null,
     baseline: { games: Number(doc.baselineGames ?? 0), runs: Number(doc.baselineRuns ?? 0), wickets: Number(doc.baselineWickets ?? 0), catches: Number(doc.baselineCatches ?? 0) },
   }
-})
+}

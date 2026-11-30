@@ -1,4 +1,6 @@
 import 'server-only'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import { resolvePhotoUrl } from '@/lib/identity'
 import { getLinkedPeople } from '@/lib/people-queries'
 import { getPayloadClient } from '@/lib/payload/client'
@@ -29,6 +31,10 @@ export type PlayerSponsorTile = {
  * repeated here. Featured first, then `sortOrder`, then id.
  */
 export async function listPlayerSponsorTiles(): Promise<PlayerSponsorTile[]> {
+  return publicRead(['player-sponsor-tiles'], dbTags('player-sponsors', 'players', 'sponsors', 'people', 'media'), loadPlayerSponsorTiles)
+}
+
+async function loadPlayerSponsorTiles(): Promise<PlayerSponsorTile[]> {
   const payload = await getPayloadClient()
   const { docs } = await payload.find({
     collection: 'player-sponsors',

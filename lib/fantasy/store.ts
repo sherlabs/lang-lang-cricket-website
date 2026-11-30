@@ -4,13 +4,14 @@ import { fantasyTokenMatches } from './link'
 import { resolveRules, type FantasyRules, type SeasonStatus } from './rules'
 import { seasonWindow, type RoundFixture, type RoundStateRow } from './rounds'
 import { isInTheGame } from './eligibility'
+import { FANTASY_TAG } from './tags'
 
 /**
  * Readers for the fantasy collections (wave F spec 4.2). Every function restates its own filter because the Local API ignores
  * access rules; secrets (PIN hash, salt, device code) are only read by the identification code in `join.ts`. Nothing here is a
  * public page: callers check the link, the cookie or the role first.
  */
-export const FANTASY_TAG = 'fantasy'
+export { FANTASY_TAG }
 
 export const idOf = (rel: unknown): number | null => (typeof rel === 'number' ? rel : rel && typeof rel === 'object' && 'id' in rel ? Number((rel as { id: unknown }).id) : null)
 

@@ -49,7 +49,8 @@ describe('content-queries (spec §14)', () => {
     expect((await listGalleryPhotos()).map((p) => p.id)).toEqual([3, 1, 7])
     expect((await listGalleryPhotos(2)).map((p) => p.id)).toEqual([3, 1])
     expect((await getGalleryOgPhoto())?.id).toBe(7)
-    expect(fake.callsTo('find', 'gallery-photos').at(-1)!.args).toMatchObject({ sort: ['-createdAt', '-id'], limit: 1 })
+    // One list serves the grid, the teaser and the share image.
+    expect(fake.callsTo('find', 'gallery-photos').at(-1)!.args).toMatchObject({ sort: ['sortOrder', 'id'], pagination: false })
   })
 
   it('listDocuments sorts by title', async () => {
@@ -74,7 +75,7 @@ describe('announcements-queries: every public query states its own filter (spec 
     const latest = await getLatestAnnouncement()
     expect(latest?.title).toBe('New')
     expect(latest?.createdAt).toBeInstanceOf(Date)
-    expect(fake.callsTo('find', 'announcements')[0].args).toMatchObject({ where: { published: { equals: true } }, limit: 1 })
+    expect(fake.callsTo('find', 'announcements')[0].args).toMatchObject({ where: { published: { equals: true } } })
   })
 
   it('listPublishedAnnouncements → published only, newest first', async () => {

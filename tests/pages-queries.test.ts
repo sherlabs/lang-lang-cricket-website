@@ -26,7 +26,7 @@ describe('pages queries', () => {
   it('getPublishedPage states its own published filter and returns blocks in render shape', async () => {
     const { getPublishedPage } = await import('../lib/pages-queries')
     const page = await getPublishedPage('about')
-    const call = fake.callsTo('find', 'pages')[0]
+    const call = fake.callsTo('find', 'pages').at(-1)!
     expect(call.args.where).toEqual({ and: [{ slug: { equals: 'about' } }, { status: { equals: 'published' } }] })
     expect(page?.title).toBe('About')
     // an image whose picture is not populated is dropped

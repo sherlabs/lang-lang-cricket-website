@@ -1,7 +1,8 @@
 import 'server-only'
-import { unstable_cache } from 'next/cache'
 import type { Payload, Where } from 'payload'
 import { CLUB_LOCALE } from '@/config/site'
+import { publicRead } from '@/lib/cache/public'
+import { dbTags } from '@/lib/cache/tags'
 import { getClub } from '@/lib/club'
 import { getPayloadClient } from '@/lib/payload/client'
 import { lineupText, type LineupPerson } from '@/lib/selection/lineup-text'
@@ -17,7 +18,7 @@ import { groupByWeekend, weekendKey } from '@/lib/selection/weekend'
  * sheet and an unknown game id all give the same `null` (the page and the image route turn it into one identical 404). Only
  * `publishedSnapshot` is read for the team itself, so edits stay private until "Publish changes". Names are resolved here with
  * `hidden = false`; a player hidden since publishing shows as "Player name withheld" so batting positions stay honest.
- * Results are cached under the `teams` tag (publishing, withdrawing and hiding a player expire it) and for five minutes at most.
+ * Results are cached under the `teams` tag (publishing, withdrawing and hiding a player expire it).
  */
 export type PublicSlot = { order: number; name: string; slug: string | null; isCaptain: boolean; isKeeper: boolean; withheld: boolean; guest: boolean }
 export type PublicTeam = {
@@ -38,18 +39,6 @@ export type PublicTeam = {
 }
 
 export const WITHHELD_NAME = 'Player name withheld'
-const REVALIDATE_SECONDS = 300
-
-/** `unstable_cache` needs a Next incremental cache; outside a Next request (tests, scripts) the loader simply runs. */
-async function cached<T>(keyParts: string[], loader: () => Promise<T>): Promise<T> {
-  try {
-    return await unstable_cache(loader, ['teams', 'v1', ...keyParts], { tags: [TEAMS_TAG], revalidate: REVALIDATE_SECONDS })()
-  } catch (err) {
-    if (err instanceof Error && /incrementalCache missing/.test(err.message)) return loader()
-    throw err
-  }
-}
-
 type SheetDoc = { id: number; fixture: unknown; publishedAt?: string | null; publishCount?: number | null; publishedSnapshot?: unknown }
 
 /** Published sheets whose game is a real, upcoming-or-final one. The filter lives here: published, game not removed. */
@@ -117,13 +106,16 @@ export async function readPublishedTeams(payload: Payload, fixtureWhere: Where):
   return toPublicTeams(payload, await publishedRows(payload, fixtureWhere))
 }
 
+/** Every published team, in one cached entry: any game id a visitor asks for is answered from it. */
+const allPublishedTeams = (): Promise<PublicTeam[]> =>
+  publicRead(['teams', 'v2'], [TEAMS_TAG, ...dbTags('selection-fixtures', 'team-sheets', 'players', 'selection-settings')], async () =>
+    readPublishedTeams(await getPayloadClient(), { localDate: { exists: true } }),
+  )
+
 /** One published team, or null for anything else (draft, withdrawn, removed game, unknown id). */
 export async function getPublishedTeam(gameId: string): Promise<PublicTeam | null> {
   if (!/^[A-Za-z0-9_-]{1,80}$/.test(gameId)) return null
-  return cached(['game', gameId], async () => {
-    const payload = await getPayloadClient()
-    return (await toPublicTeams(payload, await publishedRows(payload, { gameId: { equals: gameId } })))[0] ?? null
-  })
+  return (await allPublishedTeams()).find((t) => t.gameId === gameId) ?? null
 }
 
 export type PublicWeekend = { weekendKey: string; teams: PublicTeam[] }
@@ -133,23 +125,17 @@ export type PublicWeekend = { weekendKey: string; teams: PublicTeam[] }
  * Monday-to-Sunday week keyed by its Saturday (`lib/selection/weekend.ts`).
  */
 export async function getPublishedWeekend(today: string = currentClubDate()): Promise<PublicWeekend | null> {
-  return cached(['weekend', today], async () => {
-    const payload = await getPayloadClient()
-    const teams = await toPublicTeams(payload, await publishedRows(payload, { localDate: { exists: true } }))
-    const groups = groupByWeekend(teams)
-    if (!groups.length) return null
-    const now = weekendKey(today)
-    const pick = groups.find((g) => g.key >= now) ?? groups[groups.length - 1]
-    return { weekendKey: pick.key, teams: [...pick.rows].sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.localTime ?? '').localeCompare(b.localTime ?? '') || a.gradeName.localeCompare(b.gradeName)) }
-  })
+  const groups = groupByWeekend(await allPublishedTeams())
+  if (!groups.length) return null
+  const now = weekendKey(today)
+  const pick = groups.find((g) => g.key >= now) ?? groups[groups.length - 1]
+  return { weekendKey: pick.key, teams: [...pick.rows].sort((a, b) => a.localDate.localeCompare(b.localDate) || (a.localTime ?? '').localeCompare(b.localTime ?? '') || a.gradeName.localeCompare(b.gradeName)) }
 }
 
 /** Published, non-removed games of the last `days` days or later, for the sitemap. */
 export async function listPublishedGamesForSitemap(days = 60, now: Date = new Date()): Promise<{ gameId: string; lastModified: Date }[]> {
-  const payload = await getPayloadClient()
   const cutoff = new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10)
-  const rows = await publishedRows(payload, { localDate: { greater_than_equal: cutoff } })
-  return rows.map((r) => ({ gameId: r.fixture.gameId, lastModified: new Date(r.sheet.publishedAt!) }))
+  return (await allPublishedTeams()).filter((t) => t.localDate >= cutoff).map((t) => ({ gameId: t.gameId, lastModified: new Date(t.publishedAt) }))
 }
 
 /** The copy-ready Facebook post for a published team (club name, sign-off and site address come from the club settings). */

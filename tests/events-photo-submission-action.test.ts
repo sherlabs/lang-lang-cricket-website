@@ -14,7 +14,7 @@ vi.mock('@/lib/event-occurrences', async (importOriginal) => {
     nowAsEventClock: (now?: Date) => (fixedNow ? new Date(fixedNow) : actual.nowAsEventClock(now)),
   }
 })
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), unstable_cache: (load: () => unknown) => load }))
 vi.mock('@vercel/blob', () => ({ head: (url: string, opts?: unknown) => head(url, opts) }))
 vi.mock('@/lib/payload/client', () => ({ getPayloadClient: async () => fake }))
 
