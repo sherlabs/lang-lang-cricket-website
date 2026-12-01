@@ -223,6 +223,7 @@ describe('use this XI', () => {
 
   it('writes a draft in the suggested order with the keeper tag, and does not publish, announce or mark ready', async () => {
     const v = (await loadSuggestion(u(), 'game-xi'))!
+    cache.revalidateTag.mockClear() // seeding the world expired its own tags; only the action's are asserted below
     const res = await applySuggestion(u(), { gameId: 'game-xi', expectedRevision: v.revision, playerIds: v.result.picks.map((p) => p.id), keeperId: v.result.keeperId, captainId: null })
     expect(res).toEqual({ ok: true, revision: 1 })
     const row = (await sheet())!
