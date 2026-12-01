@@ -8,7 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { seedThemeGlobal } from '@/payload/seed/seed-theme-global'
 import { destroyTestPayload, getTestPayload, resetGlobal, rest, tokenFor, wipeTestData } from './helpers'
 
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }))
 
 let payload: Payload
 let editor: string

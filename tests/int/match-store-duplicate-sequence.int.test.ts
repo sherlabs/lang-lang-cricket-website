@@ -15,7 +15,7 @@ import type { RawGameSummary } from '@/lib/playhq/types'
 import { destroyTestPayload, getTestPayload } from './helpers'
 import { resetMatches } from './match-helpers'
 
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }))
 
 const ORG = '484ced51-403a-466c-9a94-bd95eedf7319'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

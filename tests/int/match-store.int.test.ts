@@ -18,7 +18,7 @@ import { reconcileSeed, seedMatchStore } from '../../payload/scripts/fixtures/ma
 import { destroyTestPayload, getTestPayload, rest, tokenFor, wipeTestData } from './helpers'
 import { resetMatches } from './match-helpers'
 
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }))
 
 const ORG = '484ced51-403a-466c-9a94-bd95eedf7319'
 const TABLES = ['matches', 'match_innings', 'match_appearances', 'match_batting', 'match_bowling', 'match_fielding'] as const

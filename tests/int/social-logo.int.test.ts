@@ -107,7 +107,7 @@ describe('sponsor logos and the logo endpoint', () => {
       const res = await logo(ids['Webp Sponsor'], token)
       expect(res.status).toBe(200)
       expect(res.headers.get('content-type')).toBe('image/png')
-      expect(res.headers.get('cache-control')).toBe('private, no-store')
+      expect(res.headers.get('cache-control')).toBe('private, max-age=3600')
       expect(res.headers.get('x-robots-tag')).toBe('noindex')
       expect(res.headers.get('x-content-type-options')).toBe('nosniff')
       expect(Buffer.from(await res.arrayBuffer()).subarray(1, 4).toString()).toBe('PNG')
