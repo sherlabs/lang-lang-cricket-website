@@ -101,6 +101,8 @@ describe('players sync', () => {
     const first = await syncPlayers(payload)
     expect(first.status).toBe('ok')
     expect(first.playersCreated).toBeGreaterThan(5)
+    // The sync writes with drizzle, so no hook runs: it must expire the player entries itself.
+    for (const tag of ['db:players', 'db:player-seasons', 'db:matches', 'db:people']) expect(cache.revalidateTag).toHaveBeenCalledWith(tag, { expire: 0 })
     const a = await snapshot()
     expect(a.players).toHaveLength(first.playersCreated)
     expect(a.aliases).toHaveLength(first.playersCreated)

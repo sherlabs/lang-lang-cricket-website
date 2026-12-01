@@ -2,7 +2,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodeCached, encodeCached } from '@/lib/cache/codec'
-import { PRIVATE_SOURCES, PUBLIC_SOURCES, dbTag, tagsForWrite } from '@/lib/cache/tags'
+import { rawPlayerWriteTags } from '@/lib/cache/raw-writes'
+import { PRIVATE_SOURCES,PUBLIC_SOURCES, dbTag, tagsForWrite } from '@/lib/cache/tags'
 import { createPayloadFake, type PayloadFake } from './helpers/payload-fake'
 
 /**
@@ -42,6 +43,10 @@ describe('write invalidation is complete', () => {
     expect(tagsForWrite('news')).toEqual([dbTag('news')])
     expect(tagsForWrite('players')).toEqual(expect.arrayContaining(['db:players', 'player-stats', 'match-store', 'teams']))
     expect(tagsForWrite('users')).toEqual([])
+  })
+
+  it('a raw player write expires what the skipped hooks would have', () => {
+    expect(rawPlayerWriteTags()).toEqual(expect.arrayContaining(['db:players', 'db:player-seasons', 'db:people', 'db:player-sponsors', 'db:matches', 'player-stats', 'match-store', 'teams']))
   })
 
   it('the Payload config wires the hooks to every collection and global', () => {

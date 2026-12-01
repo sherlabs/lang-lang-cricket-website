@@ -1,7 +1,7 @@
 import { and, eq, inArray, lt, sql } from '@payloadcms/db-postgres/drizzle'
 import type { Payload } from 'payload'
 import { relinkMatchPlayers } from '@/lib/match-store/write'
-import { revalidateStats } from '@/lib/stats/tags'
+import { expireRawPlayerWrites } from '@/lib/cache/raw-writes'
 import { playerTables } from './db'
 import { planMerge } from './merge'
 import { repointAttendance, restoreAttendance, type NetsMergeCounts } from './merge-nets'
@@ -22,7 +22,7 @@ export const MERGE_LOG_RETENTION_DAYS = 365
 
 const PAGES = ['/players', '/stats', '/records', '/honours', '/players/compare', '/stats/opposition', '/records/partnerships']
 export async function revalidateAfterMergeChange(extra: string[] = []): Promise<void> {
-  await revalidateStats([...PAGES, ...extra])
+  await expireRawPlayerWrites([...PAGES, ...extra])
   try {
     const { revalidateTag, revalidatePath } = await import('next/cache')
     revalidateTag(MERGE_LOG_TAG, { expire: 0 })

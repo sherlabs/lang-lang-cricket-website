@@ -11,7 +11,7 @@ import { titleCase } from '@/lib/playhq/names'
 import { slugify } from '@/lib/slugify'
 import { toCsv, type CsvCell } from '@/lib/stats/csv'
 import { normaliseClubName } from '@/lib/stats/match/opposition-key'
-import { revalidateStats } from '@/lib/stats/tags'
+import { expireRawPlayerWrites } from '@/lib/cache/raw-writes'
 import { parseCsv } from './csv-parse'
 import { parseMatchRows, MATCH_ROWS_COLUMNS, MATCH_ROWS_EXPORT_EXTRA } from './match-rows'
 import { parseSeasonTotals, SEASON_TOTALS_COLUMNS, SEASON_TOTALS_EXPORT_EXTRA } from './season-totals'
@@ -166,7 +166,7 @@ export async function applyImport(payload: Payload, kind: ImportKind, csvText: s
       }
     }
   })
-  await revalidateStats(['/players', '/stats', '/records', '/honours', '/players/compare', '/stats/opposition', '/records/partnerships'])
+  await expireRawPlayerWrites(['/players', '/stats', '/records', '/honours', '/players/compare', '/stats/opposition', '/records/partnerships'])
   return { ok: true, batch, created: plan.summary.create, updated: plan.summary.update, unchanged: plan.summary.unchanged, playersCreated }
 }
 
@@ -181,7 +181,7 @@ export async function undoImportBatch(payload: Payload, batch: string): Promise<
     const m: { id: number }[] = await tx.delete(t.matches).where(and(eq(t.matches.source, 'import'), eq(t.matches.importBatch, batch))).returning({ id: t.matches.id })
     return { seasons: s.length, matches: m.length }
   })
-  await revalidateStats(['/players', '/stats', '/records', '/honours', '/players/compare', '/stats/opposition', '/records/partnerships'])
+  await expireRawPlayerWrites(['/players', '/stats', '/records', '/honours', '/players/compare', '/stats/opposition', '/records/partnerships'])
   return out
 }
 

@@ -95,8 +95,10 @@ async function setup() {
 describe('merge writes a log and undo restores identity', () => {
   it('merges, logs an identity-only snapshot, and undoes it', async () => {
     const s = await setup()
+    cache.revalidateTag.mockClear()
     const res = await rest('POST', `/players/${s.source}/merge`, { token: editor, body: { targetId: s.target } })
     expect(res.status).toBe(200)
+    for (const tag of ['db:players', 'db:people', 'db:player-sponsors']) expect(cache.revalidateTag).toHaveBeenCalledWith(tag, { expire: 0 })
     const log = (await rows('merge_log'))[0]
     expect(log).toMatchObject({ kind: 'merge', status: 'applied', source_name: 'Jon Smith' })
     expect(Number(log.target_player_id)).toBe(s.target)

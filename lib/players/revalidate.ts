@@ -1,13 +1,13 @@
-import { ALL_STATS_TAGS } from '@/lib/stats/tags'
+import { expireRawPlayerWrites } from '@/lib/cache/raw-writes'
 import { revalidatePaths } from '../../payload/hooks/revalidate'
 
 /**
- * `/players`, every `/players/[slug]` page and the stats pages (tags `player-stats` and `match-store`). The legacy
+ * `/players`, every `/players/[slug]` page and the stats pages, after the sync's raw writes (lib/cache/raw-writes.ts). The legacy
  * `/history` call is dropped (nothing there reads players). `revalidatePaths` swallows the
  * errors Next throws outside a request (`payload run`, ETL, tests).
  */
 export async function revalidatePlayerPages(): Promise<void> {
-  await revalidatePaths(['/players', '/stats', '/records', '/honours', '/players/compare', '/stats/opposition', '/records/partnerships'], undefined, ALL_STATS_TAGS)
+  await expireRawPlayerWrites(['/players', '/stats', '/records', '/honours', '/players/compare', '/stats/opposition', '/records/partnerships'])
   try {
     const { revalidatePath } = await import('next/cache')
     revalidatePath('/players/[slug]', 'page')

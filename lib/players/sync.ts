@@ -249,6 +249,8 @@ export async function syncPlayers(payload: Payload, now = new Date()): Promise<S
   if (runId === null) return { status: 'locked', playersCreated: 0, seasonRows: 0 }
   const t = playerTables(payload)
   const db = payload.db.drizzle
+  // Set once a raw write to a public table has committed, so a run that then fails still expires the cache.
+  let wroteRows = false
 
   try {
     // 2. Collect everything first — a PlayHQ failure aborts before any player write. The stored
@@ -297,6 +299,7 @@ export async function syncPlayers(payload: Payload, now = new Date()): Promise<S
           })),
         )
         .returning({ id: t.players.id, slug: t.players.slug })
+      wroteRows = true
       const bySlug = new Map(inserted.map((r) => [r.slug, r.id]))
       for (const p of part) idByKey.set(p.nameKey, bySlug.get(p.slug)!)
       await db
@@ -379,6 +382,7 @@ export async function syncPlayers(payload: Payload, now = new Date()): Promise<S
       .update(t.player_sync_runs)
       .set({ status: 'error', finishedAt: new Date().toISOString(), error: message })
       .where(eq(t.player_sync_runs.id, runId))
+    if (wroteRows) await revalidatePlayerPages()
     return { status: 'error', playersCreated: 0, seasonRows: 0, error: message }
   }
 }
