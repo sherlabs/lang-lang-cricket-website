@@ -119,7 +119,8 @@ describe('revalidation', () => {
     const { revalidatePlayerPages } = await import('@/lib/players/revalidate')
     await revalidatePlayerPages()
     const tags = cache.revalidateTag.mock.calls.map((c) => c[0])
-    expect(tags).toEqual(['player-stats', 'match-store'])
+    // The sync's raw writes skip the hooks, so the player, season and match entries expire here too.
+    expect(tags).toEqual(expect.arrayContaining(['player-stats', 'match-store', 'db:players', 'db:player-seasons', 'db:matches']))
     expect(cache.revalidateTag.mock.calls.every((c) => (c[1] as { expire: number }).expire === 0)).toBe(true)
   })
 
