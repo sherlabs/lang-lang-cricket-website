@@ -1,10 +1,11 @@
+import { Link } from '@payloadcms/ui'
 import type { Payload } from 'payload'
 import { getClub } from '@/lib/club'
 import { getAdminTheme } from '@/lib/theme'
 import { getPendingCounts } from '../admin/approvals'
 import { navFor } from '../admin/navigation'
 import { NavLinks } from './NavLinks'
-import { NavSlideOver, SkipLink } from './NavBehaviour'
+import { NavPending, NavSlideOver, SkipLink } from './NavBehaviour'
 
 /**
  * `admin.components.beforeNavLinks` (RSC). Payload's own grouped nav is switched off (every collection has `admin.group: false`),
@@ -19,7 +20,7 @@ export async function AdminNav({ payload, user }: { payload: Payload; user?: { r
   return (
     <>
       <SkipLink />
-      <a className="club-nav__brand" href={adminRoute || '/'} aria-label={`${club.name}: admin home`}>
+      <Link className="club-nav__brand" href={adminRoute || '/'} prefetch={false} aria-label={`${club.name}: admin home`}>
         <span className="club-nav__crest">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={theme.crest.url} alt="" width={32} height={40} />
@@ -28,9 +29,10 @@ export async function AdminNav({ payload, user }: { payload: Payload; user?: { r
           <span className="club-nav__club">{club.name}</span>
           <span className="club-nav__product">Website admin</span>
         </span>
-      </a>
+      </Link>
       <NavLinks adminRoute={adminRoute} everyday={everyday} advanced={advanced} badges={{ approvals: pending.total }} />
       <NavSlideOver />
+      <NavPending />
     </>
   )
 }

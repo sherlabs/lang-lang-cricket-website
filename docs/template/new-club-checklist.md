@@ -11,6 +11,7 @@ Work through this in order. Every step has a check at the end so you know it wor
 ## 2. Create the hosting
 
 - A Vercel project from the repository, with `pnpm vercel-build` as the build command (already set in `vercel.json`).
+- The function region. `vercel.json` sets `"regions": ["syd1"]` (Sydney). Change it to the Vercel region nearest your database, and the matching line in `tests/admin-loading.test.ts`; every query pays the distance between the two.
 - A Postgres database (use the pooled URL for `DATABASE_URI` and the direct URL for `DATABASE_URI_UNPOOLED`) and a Blob store.
 - A domain and DNS. Point the apex domain at the project and add the `www` redirect (`REDIRECT_HOSTS`).
 

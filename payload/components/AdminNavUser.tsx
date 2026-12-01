@@ -1,4 +1,5 @@
 // @committee-facing
+import { Link } from '@payloadcms/ui'
 import type { Payload } from 'payload'
 import { roleLabel } from '../admin/navigation'
 import { Icon } from './ui/Icon'
@@ -14,13 +15,13 @@ export function AdminNavUser({ payload, user }: { payload: Payload; user?: User 
   const name = user?.name?.trim() || user?.email?.split('@')[0] || 'Signed in'
   return (
     <div className="club-nav__user">
-      <a className="club-nav__who" href={`${adminRoute}/account`}>
+      <Link className="club-nav__who" href={`${adminRoute}/account`} prefetch={false}>
         <Icon name="account" size={20} className="club-nav__icon" />
         <span className="club-nav__who-text">
           <span className="club-nav__who-name">{name}</span>
           <span className="club-nav__who-role">{roleLabel(user?.role)}</span>
         </span>
-      </a>
+      </Link>
       <a className="club-nav__signout" href={`${adminRoute}/logout`}>
         <Icon name="signout" size={18} />
         Sign out

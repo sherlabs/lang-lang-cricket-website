@@ -1,5 +1,6 @@
 {
   "buildCommand": "pnpm vercel-build",
+  "regions": ["syd1"],
   "crons": [
     {
       "path": "/api/cron/players-sync",

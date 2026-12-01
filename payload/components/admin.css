@@ -517,6 +517,12 @@
 .admin-skel__cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: 1rem; margin-top: 0.5rem; }
 @media (min-width: 1025px) { .admin-skel__nav { display: flex; } .admin-skel__main { padding: 2rem; } }
 
+/* The next page is loading (NavPending): the sidebar stays as it is and only the content area fades back, after a short delay. */
+.club-nav__pending { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.template-default__wrap { transition: opacity 0.15s ease; }
+html[data-admin-pending] .template-default__wrap { opacity: 0.55; cursor: progress; transition-delay: 0.15s; }
+@media (prefers-reduced-motion: reduce) { .template-default__wrap { transition-duration: 0s; } }
+
 .club-notice { max-width: 34rem; margin: 12vh auto 0; padding: 1.5rem; }
 .club-notice__title { margin: 0 0 0.75rem; font-family: var(--admin-display); font-size: 1.75rem; font-weight: 600; line-height: 1.2; color: rgb(var(--admin-ink)); }
 .club-notice__text { margin: 0 0 1.25rem; color: rgb(var(--admin-muted)); }
