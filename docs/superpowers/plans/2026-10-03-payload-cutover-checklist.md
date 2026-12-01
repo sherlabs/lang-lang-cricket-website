@@ -16,6 +16,17 @@ The operator copy of spec §13 (`docs/superpowers/specs/2026-10-03-payload-cms-m
 
 Sections A–D happen before the window. E is the window. F is the smoke list, G the rollback, H the decommission.
 
+## Stale since this was written (noted 2026-12-01; decide these before following the steps)
+
+| Where | What changed |
+|---|---|
+| A.2 "Do not use the Neon Vercel integration" | The Production scope has the integration's `DATABASE_URL` / `DATABASE_URL_UNPOOLED` and (reported, not verified from this repo) lacks `DATABASE_URI`, `DATABASE_URI_UNPOOLED`, `PAYLOAD_SECRET`, `CANONICAL_HOST`, `CLUB_PRESET` and others. On a real Vercel **production** deployment only, an unset `DATABASE_URI(_UNPOOLED)` now falls back to those two (`applyProductionDbFallback`, `scripts/vercel-build.mjs`). Every other Production variable in the A.2 table is still required, `PROD_DATABASE_HOST` and `PAYLOAD_SECRET` included. Previews and laptops are unchanged. |
+| A.3, B (Neon branch for previews) | The production database already holds a `payload` schema from preview rehearsals that shared it (`PREVIEW_SHARES_PROD_DB=yes`). After the cutover a preview with that flag writes to the live site's data and its writes do not expire the production cache: turn it off before E. |
+| E.4 "creates schema `payload`" | The schema exists, so `migrate` only applies what is missing, and `etl` without `--update` skips every row that is already there (stale rehearsal data would stay). Choose before the window: `pnpm reset:payload-schema` (then E as written), or `--update --reconcile-deletes`. Check first whether anyone has typed real data into the shared `payload` schema (members, office, fantasy, club settings, edited content): a reset destroys it. |
+| E.5 | On an existing schema `seed:admin` does nothing if that email already exists, and the old password stays. |
+| E.2–E.9 and after | Public pages are now cached (`docs/features/public-page-caching.mdx`). Script writes (ETL, dedupe, link, backfill) cannot expire the production cache: run them before the production deployment is built, as E already orders, or redeploy (or purge the data cache) afterwards. Rehearsal step "Admin: edit an announcement and see it live" (F) now also proves cache expiry. |
+| D screenshots, E.2 | The legacy site has been answering 500 since Neon returned HTTP 402 "exceeded the quota". Nothing here can run until the database accepts connections again. |
+
 ---
 
 ## A. One-time setup (Vercel and Neon)

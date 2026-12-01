@@ -7,7 +7,8 @@ import type { Payload } from 'payload'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { destroyTestPayload, getTestPayload, rest, tokenFor, wipeTestData } from './helpers'
 
-vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }))
+// getClub() reads through the data cache: pass straight to the loader here.
+vi.mock('next/cache', () => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: (fn: unknown) => fn }))
 
 let payload: Payload
 let editor: string

@@ -1,0 +1,38 @@
+---
+title: Public page caching
+status: shipped
+routes: all public pages, /sitemap.xml, share images
+collections: all (every write expires the entries that read it)
+admin: none (automatic)
+owner: developers
+related: safety-guards, seo, legacy-etl-and-cutover
+added: 2026-12-01
+---
+
+## Persona
+
+Visitors and search bots reading the public site, the committee editing it, and the operator paying for the database.
+
+## Why it was built
+
+The live site returned errors after the database host said its quota was used up. Every public page asked the database on every visit, and bots visit all day, so the database never went to sleep.
+
+## What it does
+
+- Public pages, the sitemap and share images read the database through Next's data cache (`lib/cache/public.ts`). A repeat visit is answered from the cache.
+- Every save or delete in the admin, every public form and the player sync expire the cache entries that read what changed (`lib/cache/tags.ts`, `payload/hooks/publicCache.ts`), so the next visit shows the edit.
+- Entries also expire after 24 hours, and a new deployment starts with an empty cache.
+- Only public fields are stored. Private links, tokens, email addresses and drafts are not.
+- A database error is never stored: the page falls back for that visit and tries again on the next.
+- Guessed addresses (an unknown story, player or page) are checked against a cached list.
+- "Upcoming" and "published by now" are worked out on each visit, so a scheduled item appears on time.
+
+## How to use it
+
+There is nothing to switch on. Edit content as usual.
+
+If content was changed outside the website (a script on a laptop, direct SQL, or a preview deployment sharing the database), the live site can show the old content for up to 24 hours. Redeploy, or purge the data cache in the Vercel project settings, to show it at once.
+
+## Not included / deferred
+
+These still use the database on each visit, because they belong to one person or hold a private link: the admin, the selector area, availability, volunteer and unsubscribe links, event RSVP edit links, story draft previews, fantasy play and team pages for a signed-in player, saved StatLab reports, and the REST interface under `/api` (access-controlled). Fixtures come from PlayHQ, which has its own cache.
