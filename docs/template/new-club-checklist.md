@@ -20,8 +20,8 @@ Set these for **Production and Preview**. Run `pnpm check:template` with them in
 
 | Variable | Group | Need | What it does | Read in | When unset |
 | --- | --- | --- | --- | --- | --- |
-| `DATABASE_URI` | Database and secrets | Required | Postgres connection string (pooled on Vercel). | `payload.config.ts` | none |
-| `DATABASE_URI_UNPOOLED` | Database and secrets | Required | Direct (not pooled) Postgres URL used to run migrations during the build. | `scripts/vercel-build.mjs` | none |
+| `DATABASE_URI` | Database and secrets | Required | Postgres connection string (pooled on Vercel). On Vercel production only, DATABASE_URL (Neon integration) is used when this is unset. | `payload.config.ts` | none |
+| `DATABASE_URI_UNPOOLED` | Database and secrets | Required | Direct (not pooled) Postgres URL used to run migrations during the build. On Vercel production only, DATABASE_URL_UNPOOLED is used when this is unset. | `scripts/vercel-build.mjs` | none |
 | `PAYLOAD_SECRET` | Database and secrets | Required | Random secret (32 or more characters) that signs sessions and links. | `payload.config.ts, lib/secrets.ts` | none |
 | `PROD_DATABASE_HOST` | Database and secrets | Required | The production database host name (not a secret); the build refuses to deploy when it is empty. | `scripts/vercel-build.mjs` | none |
 | `CRON_SECRET` | Database and secrets | Required | Shared secret the scheduled jobs present to the cron routes. | `app/api/cron/*` | none |
