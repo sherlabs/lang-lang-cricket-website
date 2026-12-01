@@ -1,7 +1,48 @@
 'use client'
 
-import { useNav } from '@payloadcms/ui'
-import { useEffect } from 'react'
+import { useNav, useRouteTransition } from '@payloadcms/ui'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+
+let sidebarScroll = 0
+
+/**
+ * Payload draws the sidebar inside each page, so every page brings a new one scrolled to the top. This puts it back where the last
+ * one was before the browser paints.
+ */
+function useKeptScroll(inside: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const scroller = inside.current?.closest<HTMLElement>('.nav__scroll')
+    if (!scroller) return
+    scroller.scrollTop = sidebarScroll
+    const keep = () => {
+      sidebarScroll = scroller.scrollTop
+    }
+    scroller.addEventListener('scroll', keep, { passive: true })
+    return () => scroller.removeEventListener('scroll', keep)
+  }, [inside])
+}
+
+/**
+ * While the next admin page is on its way the current one stays on screen, so this marks <html> and the stylesheet dims the content
+ * area (after a short delay, so a quick page does not flicker); Payload's own bar runs across the top. It knows about navigations
+ * made with Payload's `Link` and route transition, which is what the sidebar uses. The sentence is for screen readers.
+ */
+export function NavPending() {
+  const { isTransitioning } = useRouteTransition()
+  const ref = useRef<HTMLSpanElement>(null)
+  useKeptScroll(ref)
+  useEffect(() => {
+    if (!isTransitioning) return
+    const root = document.documentElement
+    root.setAttribute('data-admin-pending', '')
+    return () => root.removeAttribute('data-admin-pending')
+  }, [isTransitioning])
+  return (
+    <span ref={ref} className="club-nav__pending" role="status">
+      {isTransitioning ? 'Loading the page' : ''}
+    </span>
+  )
+}
 
 /** First focusable thing in the page: jumps to the page content (our views mark it `#admin-main`; Payload's own pages use the template wrap). */
 export function SkipLink() {

@@ -6,7 +6,7 @@ import { adminReturnPath, queryKeysFor } from './redirect'
 export { SESSION_COOKIE_PREFIX }
 
 /**
- * The admin's cheap front gate (wave G WP-0). `loading.tsx` starts streaming the page before the view runs, which locks the status
+ * The admin's cheap front gate (wave G WP-0). The admin skeleton (`app/(payload)/admin/layout.tsx`) starts streaming the page before the view runs, which locks the status
  * line at 200, so an in-stream redirect never reaches curl, HEAD checks, crawlers or clients without JavaScript as a real 307. This
  * runs from `proxy.ts` before anything streams: a GET or HEAD for an admin page with no usable sign-in token (no cookie, garbage,
  * tampered, expired, wrong auth scheme) answers a real 307 to the login page, carrying the allowlisted return path. It needs no

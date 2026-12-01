@@ -1,6 +1,6 @@
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AdminNavUser } from '@/payload/components/AdminNavUser'
 import { AuthTroubleNotice, NoAccessNotice } from '@/payload/components/AdminNotices'
 import { Button, LinkButton } from '@/payload/components/ui/Button'
@@ -11,6 +11,12 @@ import { Icon } from '@/payload/components/ui/Icon'
 import { PageHeader } from '@/payload/components/ui/PageHeader'
 import { Skeleton, SkeletonRows } from '@/payload/components/ui/Skeleton'
 import { StatusPill } from '@/payload/components/ui/StatusPill'
+
+// Payload's Link needs the app router and its stylesheet-importing package: a plain anchor is all the markup tests look at.
+vi.mock('@payloadcms/ui', async () => {
+  const { createElement } = await import('react')
+  return { Link: ({ href, className, children }: { href: string; className?: string; children?: unknown }) => createElement('a', { href, className }, children as string) }
+})
 
 // createElement with the children as trailing arguments, loosely typed: the kit components are JSX-shaped and this file is plain TS.
 const h = createElement as unknown as (type: unknown, props?: Record<string, unknown> | null, ...children: unknown[]) => ReactElement
