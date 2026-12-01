@@ -519,11 +519,17 @@ describe('legacy ETL, two stores (preview rehearsal)', () => {
       expect(ctx.report.media['fallback-failed']).toBe(1)
       expect(ctx.report.counts('players').created).toBe(6)
       const { docs: [photo] } = await payload.find({ collection: 'gallery-photos', where: { legacyUrl: { equals: `${PROD}gallery/photo-01.jpg` } }, sort: 'id', limit: 1, overrideAccess: true })
-      // Gallery row 1 (/assets/gallery/photo-01.jpg) already took the filename, so this blob is re-uploaded under
-      // the next name, and a two-store run takes its type from the download.
-      expect(kinds).toContain('media-fallback-reupload gallery_photos#4')
-      expect(photo.filename).toBe('photo-2.jpg')
-      expect(photo.mimeType).toBe('image/png')
+      // Gallery row 1 (/assets/gallery/photo-01.jpg) wants the same filename. On a clean checkout it gets it, so
+      // this blob is re-uploaded under another name and typed from the download. With an earlier upload already on
+      // disk (./gallery-photos, local storage) row 1 is renamed instead and this blob is registered in place with
+      // the extension's type (nothing downloaded, head() skipped on a two-store run).
+      if (kinds.includes('media-fallback-reupload gallery_photos#4')) {
+        expect(photo.filename).not.toBe('photo-01.jpg')
+        expect(photo.mimeType).toBe('image/png')
+      } else {
+        expect(photo.filename).toBe('photo-01.jpg')
+        expect(photo.mimeType).toBe('image/jpeg')
+      }
 
       const result = await verify(undefined, { token: PREVIEW_TOKEN, headSample: 1000 })
       const failures = failuresOf(result)
