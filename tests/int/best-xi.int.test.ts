@@ -232,8 +232,8 @@ describe('use this XI', () => {
     expect(row.publishedSnapshot ?? null).toBeNull()
     expect(row.markedReady).toBe(false)
     expect((await payload.count({ collection: 'announcements', where: { autoKey: { like: 'teams:' } } as never, overrideAccess: true })).totalDocs).toBe(0)
-    // Saving the draft expires the entries that read team sheets; nothing is announced and no page is revalidated.
-    expect(cache.revalidateTag.mock.calls.map(([tag]) => tag)).not.toContain('db:announcements')
+    // Saving the draft expires exactly the entries that read team sheets; nothing is announced and no page is revalidated.
+    expect([...new Set(cache.revalidateTag.mock.calls.map((c) => (c as unknown[])[0]))].sort()).toEqual(['db:team-sheets', 'teams', 'votes-public'])
     expect(cache.revalidatePath).not.toHaveBeenCalled()
   })
 

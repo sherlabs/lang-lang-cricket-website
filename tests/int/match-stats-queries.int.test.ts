@@ -13,6 +13,7 @@ import { matchCountsOf } from '@/lib/stats/match/counts'
 import { playerFacts } from '@/lib/stats/match/facts'
 import { destroyTestPayload, getTestPayload } from './helpers'
 import { resetMatches } from './match-helpers'
+import { EXPECTED_RAW_WRITE_TAGS } from '../helpers/raw-write-tags'
 
 const cache = vi.hoisted(() => ({ revalidateTag: vi.fn(), revalidatePath: vi.fn(), unstable_cache: <T,>(fn: () => Promise<T>) => fn }))
 vi.mock('next/cache', () => cache)
@@ -118,9 +119,8 @@ describe('revalidation', () => {
     cache.revalidateTag.mockClear()
     const { revalidatePlayerPages } = await import('@/lib/players/revalidate')
     await revalidatePlayerPages()
-    const tags = cache.revalidateTag.mock.calls.map((c) => c[0])
     // The sync's raw writes skip the hooks, so the player, season and match entries expire here too.
-    expect(tags).toEqual(expect.arrayContaining(['player-stats', 'match-store', 'db:players', 'db:player-seasons', 'db:matches']))
+    expect([...new Set(cache.revalidateTag.mock.calls.map((c) => c[0]))].sort()).toEqual(EXPECTED_RAW_WRITE_TAGS)
     expect(cache.revalidateTag.mock.calls.every((c) => (c[1] as { expire: number }).expire === 0)).toBe(true)
   })
 

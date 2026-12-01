@@ -15,6 +15,7 @@ import { getDuplicateSuggestions, getRecentMerges } from '@/lib/players/duplicat
 import type { PlayerSeasonStats } from '@/lib/playhq/types'
 import { destroyTestPayload, getTestPayload, rest, tokenFor, wipeTestData } from './helpers'
 import { resetPlayers } from './players-helpers'
+import { EXPECTED_RAW_WRITE_TAGS } from '../helpers/raw-write-tags'
 
 const cache = vi.hoisted(() => ({ revalidateTag: vi.fn(), revalidatePath: vi.fn() }))
 vi.mock('next/cache', () => ({ ...cache, unstable_cache: <T,>(fn: T) => fn }))
@@ -98,7 +99,7 @@ describe('merge writes a log and undo restores identity', () => {
     cache.revalidateTag.mockClear()
     const res = await rest('POST', `/players/${s.source}/merge`, { token: editor, body: { targetId: s.target } })
     expect(res.status).toBe(200)
-    for (const tag of ['db:players', 'db:people', 'db:player-sponsors']) expect(cache.revalidateTag).toHaveBeenCalledWith(tag, { expire: 0 })
+    expect(cache.revalidateTag.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(EXPECTED_RAW_WRITE_TAGS))
     const log = (await rows('merge_log'))[0]
     expect(log).toMatchObject({ kind: 'merge', status: 'applied', source_name: 'Jon Smith' })
     expect(Number(log.target_player_id)).toBe(s.target)
@@ -108,8 +109,10 @@ describe('merge writes a log and undo restores identity', () => {
     // Undo needs an admin.
     expect((await rest('POST', `/players/merge-log/${log.id}/undo`, { token: editor })).status).toBe(403)
     expect((await rest('POST', `/players/merge-log/${log.id}/undo`)).status).toBe(401)
+    cache.revalidateTag.mockClear()
     const undo = await rest('POST', `/players/merge-log/${log.id}/undo`, { token: admin })
     expect(undo.status).toBe(200)
+    expect(cache.revalidateTag.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(EXPECTED_RAW_WRITE_TAGS))
     expect(undo.json.note).toContain('rebuilt')
 
     const back = (await rows('players')).find((p) => p.id === s.source)!

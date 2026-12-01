@@ -15,6 +15,7 @@ import { isImportedSeasonOrder } from '@/lib/history-import/constants'
 import { matchTables } from '@/lib/match-store/db'
 import { destroyTestPayload, getTestPayload, rest, tokenFor, wipeTestData } from './helpers'
 import { resetPlayers } from './players-helpers'
+import { EXPECTED_RAW_WRITE_TAGS } from '../helpers/raw-write-tags'
 
 const cache = vi.hoisted(() => ({ revalidateTag: vi.fn(), revalidatePath: vi.fn() }))
 vi.mock('next/cache', () => ({ ...cache, unstable_cache: (fn: unknown) => fn }))
@@ -93,7 +94,7 @@ describe('season totals', () => {
   it('applies tagged rows, creates manual players with aliases, and re-applying is unchanged', async () => {
     cache.revalidateTag.mockClear()
     const first = await applyImport(payload, 'season-totals', SEASONS, { createUnknown: true })
-    for (const tag of ['db:players', 'db:player-seasons']) expect(cache.revalidateTag).toHaveBeenCalledWith(tag, { expire: 0 })
+    expect(cache.revalidateTag.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(EXPECTED_RAW_WRITE_TAGS))
     expect(first).toMatchObject({ ok: true, created: 3, updated: 0, unchanged: 0, playersCreated: 2 })
     const seasons = await rows('player_seasons')
     expect(seasons).toHaveLength(3)

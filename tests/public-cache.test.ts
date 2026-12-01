@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { decodeCached, encodeCached } from '@/lib/cache/codec'
 import { rawPlayerWriteTags } from '@/lib/cache/raw-writes'
 import { PRIVATE_SOURCES,PUBLIC_SOURCES, dbTag, tagsForWrite } from '@/lib/cache/tags'
+import { EXPECTED_RAW_WRITE_TAGS } from './helpers/raw-write-tags'
 import { createPayloadFake, type PayloadFake } from './helpers/payload-fake'
 
 /**
@@ -46,7 +47,7 @@ describe('write invalidation is complete', () => {
   })
 
   it('a raw player write expires what the skipped hooks would have', () => {
-    expect(rawPlayerWriteTags()).toEqual(expect.arrayContaining(['db:players', 'db:player-seasons', 'db:people', 'db:player-sponsors', 'db:matches', 'player-stats', 'match-store', 'teams']))
+    expect([...rawPlayerWriteTags()].sort()).toEqual(EXPECTED_RAW_WRITE_TAGS)
   })
 
   it('the Payload config wires the hooks to every collection and global', () => {
@@ -111,7 +112,8 @@ describe('repeat visits', () => {
       news: [{ id: 1, slug: 'one', title: 'One', status: 'published', excerpt: 'e', body: null, publishedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
       announcements: [{ id: 1, title: 'Hello', body: 'x', published: true, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
       events: [{ id: 3, title: 'E', type: 'one_time', eventDate: '2999-01-01T00:00:00.000Z', eventTime: '18:00', mealOptions: [], createdAt: '2026-01-01T00:00:00.000Z' }],
-      'event-rsvps': [{ id: 1, event: 3, occurrenceDate: '2999-01-01T18:00:00.000Z', response: 'yes', name: 'Secret Person', editToken: 'secret-token' }],
+      'event-rsvps': [{ id: 1, event: 3, occurrenceDate: '2999-01-01T18:00:00.000Z', response: 'yes', name: 'Secret Person', email: 'rsvp-canary@example.com', note: 'canary-note', editToken: 'secret-token' }],
+      stories: [{ id: 1, slug: 'tale', title: 'Tale', status: 'published', authorName: 'A', authorEmail: 'author-canary@example.com', editToken: 'canary-edit', viewToken: 'canary-view', publishedAt: '2026-01-01T00:00:00.000Z', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' }],
     })
     vi.doMock('next/cache', () => cache)
     vi.doMock('@/lib/payload/client', () => ({
@@ -163,6 +165,17 @@ describe('repeat visits', () => {
     const stored = [...cache.entries.values()].map((e) => e.json).join()
     expect(stored).not.toContain('Secret Person')
     expect(stored).not.toContain('secret-token')
+  })
+
+  it('no RSVP or story-author contact detail or token is stored in the cache', async () => {
+    const events = await import('@/lib/events-queries')
+    const stories = await import('@/lib/stories-queries')
+    await events.listGoingCounts()
+    await stories.listPublishedStories()
+    expect(await stories.getPublishedStoryBySlug('tale')).not.toBeNull()
+    const stored = [...cache.entries.values()].map((e) => e.json).join()
+    expect(stored).toContain('Tale')
+    for (const secret of ['rsvp-canary', 'canary-note', 'author-canary', 'canary-edit', 'canary-view']) expect(stored).not.toContain(secret)
   })
 
   it('a write expires the entry, so the next read shows it', async () => {

@@ -13,6 +13,7 @@ import twoDay from '../fixtures/playhq/game-summary-two-day.json'
 import { PLAYER_COLUMN_KEYS, playerTables } from '@/lib/players/db'
 import { destroyTestPayload, getTestPayload, wipeTestData } from './helpers'
 import { resetPlayers } from './players-helpers'
+import { EXPECTED_RAW_WRITE_TAGS } from '../helpers/raw-write-tags'
 
 const cache = vi.hoisted(() => ({ revalidateTag: vi.fn(), revalidatePath: vi.fn() }))
 vi.mock('next/cache', () => cache)
@@ -98,11 +99,13 @@ describe('players sync', () => {
 
   it('a first run creates players, aliases and seasons; a second run is stable', async () => {
     const { syncPlayers } = await import('@/lib/players/sync')
+    cache.revalidateTag.mockClear()
     const first = await syncPlayers(payload)
     expect(first.status).toBe('ok')
     expect(first.playersCreated).toBeGreaterThan(5)
     // The sync writes with drizzle, so no hook runs: it must expire the player entries itself.
-    for (const tag of ['db:players', 'db:player-seasons', 'db:matches', 'db:people']) expect(cache.revalidateTag).toHaveBeenCalledWith(tag, { expire: 0 })
+    expect(cache.revalidateTag.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(EXPECTED_RAW_WRITE_TAGS))
+    expect(cache.revalidateTag.mock.calls.every((c) => c[1]?.expire === 0)).toBe(true)
     const a = await snapshot()
     expect(a.players).toHaveLength(first.playersCreated)
     expect(a.aliases).toHaveLength(first.playersCreated)
