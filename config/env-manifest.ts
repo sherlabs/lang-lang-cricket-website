@@ -58,8 +58,8 @@ const cookiePrefix = (v: string) => /^[a-z0-9]{2,12}$/i.test(v)
 const googleFile = (v: string) => /^google[a-f0-9]{16}\.html$/.test(v)
 
 export const ENV_MANIFEST: readonly EnvEntry[] = [
-  { name: 'DATABASE_URI', group: 'Database and secrets', required: true, what: 'Postgres connection string (pooled on Vercel).', where: 'payload.config.ts', fallback: 'none', secret: true, valid: postgres },
-  { name: 'DATABASE_URI_UNPOOLED', group: 'Database and secrets', required: true, what: 'Direct (not pooled) Postgres URL used to run migrations during the build.', where: 'scripts/vercel-build.mjs', fallback: 'none', secret: true, valid: postgres },
+  { name: 'DATABASE_URI', group: 'Database and secrets', required: true, what: 'Postgres connection string (pooled on Vercel). On Vercel production only, DATABASE_URL (Neon integration) is used when this is unset.',where: 'payload.config.ts', fallback: 'none', secret: true, valid: postgres },
+  { name: 'DATABASE_URI_UNPOOLED', group: 'Database and secrets', required: true, what: 'Direct (not pooled) Postgres URL used to run migrations during the build. On Vercel production only, DATABASE_URL_UNPOOLED is used when this is unset.',where: 'scripts/vercel-build.mjs', fallback: 'none', secret: true, valid: postgres },
   { name: 'PAYLOAD_SECRET', group: 'Database and secrets', required: true, what: 'Random secret (32 or more characters) that signs sessions and links.', where: 'payload.config.ts, lib/secrets.ts', fallback: 'none', secret: true, valid: longSecret },
   { name: 'PROD_DATABASE_HOST', group: 'Database and secrets', required: true, what: 'The production database host name (not a secret); the build refuses to deploy when it is empty.', where: 'scripts/vercel-build.mjs', fallback: 'none', valid: host },
   { name: 'CRON_SECRET', group: 'Database and secrets', required: true, what: 'Shared secret the scheduled jobs present to the cron routes.', where: 'app/api/cron/*', fallback: 'none', secret: true, valid: longSecret },

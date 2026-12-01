@@ -11,7 +11,7 @@ import { SESSION_COOKIE_PREFIX } from './lib/admin/cookie-prefix'
 import { adminTitleSuffix, adminTranslations } from './payload/admin/copy'
 import { restrictBuiltinCollections } from './payload/access/builtins'
 import { emailAdapterForPayload } from './lib/email/payload-adapter'
-import { assertLocalDb, assertSafeEnv, blobToken, csrfOrigins, requireEnv, resolveServerURL } from './payload/env'
+import { applyProductionDbFallback, assertLocalDb, assertSafeEnv, blobToken, csrfOrigins, requireEnv, resolveServerURL } from './payload/env'
 import { AiDraftCounter } from './payload/collections/AiDraftCounter'
 import { Announcements } from './payload/collections/Announcements'
 import { Availability } from './payload/collections/Availability'
@@ -81,6 +81,8 @@ import { guardLegacyBlobDeletes } from './payload/plugins/guardLegacyBlobDeletes
 // First statement: every entry point (next dev/start/build, the payload CLI incl.
 // migrate:fresh/down, `payload run` scripts, tests) loads this file.
 assertSafeEnv()
+// Vercel production only: an unset DATABASE_URI takes the Neon integration's DATABASE_URL.
+applyProductionDbFallback()
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)

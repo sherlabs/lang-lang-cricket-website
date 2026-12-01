@@ -85,6 +85,18 @@ export function isOnVercel(env: Env = process.env): boolean {
 }
 
 /**
+ * On a real Vercel PRODUCTION deployment only: an unset `DATABASE_URI` / `DATABASE_URI_UNPOOLED` takes
+ * the value the Neon integration provides (`DATABASE_URL` / `DATABASE_URL_UNPOOLED`). Local shells,
+ * `vercel dev` and previews are never affected, and a set `DATABASE_URI` always wins.
+ * `scripts/vercel-build.mjs` applies the same rule at build time.
+ */
+export function applyProductionDbFallback(env: Env = process.env): void {
+  if (env.VERCEL_ENV !== 'production' || !isOnVercel(env)) return
+  if (!env.DATABASE_URI && env.DATABASE_URL) env.DATABASE_URI = env.DATABASE_URL
+  if (!env.DATABASE_URI_UNPOOLED && env.DATABASE_URL_UNPOOLED) env.DATABASE_URI_UNPOOLED = env.DATABASE_URL_UNPOOLED
+}
+
+/**
  * Off Vercel: refuse a non-local DATABASE_URI (unless ALLOW_REMOTE_DB=yes) and
  * any BLOB_READ_WRITE_TOKEN (unless ALLOW_REMOTE_BLOB=yes). Only the operator's
  * cutover shell sets those flags.
