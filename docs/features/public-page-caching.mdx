@@ -20,7 +20,7 @@ The live site returned errors after the database host said its quota was used up
 ## What it does
 
 - Public pages, the sitemap and share images read the database through Next's data cache (`lib/cache/public.ts`). A repeat visit is answered from the cache.
-- Every save or delete in the admin, every public form and the player sync expire the cache entries that read what changed (`lib/cache/tags.ts`, `payload/hooks/publicCache.ts`), so the next visit shows the edit.
+- Every save or delete in the admin, every public form, the player sync, a player merge or its undo and a history import expire the cache entries that read what changed (`lib/cache/tags.ts`, `payload/hooks/publicCache.ts`), so the next visit shows the edit.
 - Entries also expire after 24 hours, and a new deployment starts with an empty cache.
 - Only public fields are stored. Private links, tokens, email addresses and drafts are not.
 - A database error is never stored: the page falls back for that visit and tries again on the next.

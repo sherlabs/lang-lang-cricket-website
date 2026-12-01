@@ -348,6 +348,7 @@ export async function syncPlayers(payload: Payload, now = new Date()): Promise<S
           .where(and(eq(t.players.isActiveDerived, false), inArray(t.players.id, activeIds)))
       }
     })
+    wroteRows = true
 
     // 7b. Per-match rows, in their own try/catch (never fails the sync). The alias map is read AFTER
     //     the new-player insert above, so a player first seen in this run resolves.
